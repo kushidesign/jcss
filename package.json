@@ -1,0 +1,8 @@
+{
+  "name": "kushi.css",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "shadow-cljs": "latest"
+  }
+}
