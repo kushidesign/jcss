@@ -286,8 +286,8 @@
             (not (s/valid? ::namespaced-kw %)))
 
          ;; make sure it starts with a "&" or "@" 
-         #(and (or (str/starts-with? (name %) "&")
-                   (str/starts-with? (name %) "@"))
+         #(and (or (string/starts-with? (name %) "&")
+                   (string/starts-with? (name %) "@"))
                (re-find css-prop-stack-re (name %)))
 
          ;; make sure not a bare pseudo-class
