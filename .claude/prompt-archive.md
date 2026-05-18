@@ -24,6 +24,12 @@
 - **Outcome**: Moved `pp/pprint` out of the emitted code and into the macro body (runs at expansion time). Changed macro return to just `` `'~updated `` — expands to `(quote <updated-form>)` which evaluates to the full list at the call site.
 - **Files**: `test/core_test.cljc`
 
+### Bring schema conformed-args to parity with specs
+#### 2026-05-17
+- **Prompt**: The value of `conformed-args-same?` on line 685 in `kushi.css` should always be true. Make necessary adjustments to `kushi.css.schemas`.
+- **Outcome**: Three bugs in schemas: (1) `:number` is not a valid malli type — changed to `number?`; (2) bare `:vector` in `::vector-containing-css-value-vectors` needs a child — changed to `[:fn vector?]`; (3) `m/parse` output format didn't match `s/conform` — changed `::valid-sx-arg` to `:orn` with matching tags, added inner `:orn` to `::supplied-selector`, and added `tags->vecs` to convert malli `Tag` records to plain `[:tag value]` vectors.
+- **Files**: `src/kushi/css/schemas.cljc`
+
 ### 2026-05-17 Fix CSS Beautification
 - **Prompt**: Fix indentation, empty lines between nested rules, and empty lines between trailing `}` chars in `beautify-css`.
 - **Outcome**: Two fixes in `src/kushi/css/util.cljc` `beautify-css` fn: (1) added `(make-indent indent indent-spaces)` before selector in `{` handler so nested selectors are properly indented; (2) changed `"\n\n"` to `"\n"` in `}` handler to eliminate spurious blank lines after closing braces.

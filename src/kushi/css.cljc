@@ -12,6 +12,8 @@
    [kushi.css.defs :as defs]
    [kushi.css.hydrated :as hydrated]
    [kushi.css.specs :as specs]
+   [kushi.css.schemas :as schemas]
+   [malli.core :as malli]
    [kushi.css.util :as util :refer [printcss
                                     keyed 
                                     beautify-css
@@ -674,9 +676,13 @@
 (defn nested-css-block
   "Returns a potentially nested block of css"
   [args &form &env fname sel]
-  (let [{:keys [conformed-args
-                invalid-args]}
+  (let [{:keys [conformed-args invalid-args] :as sm}
         (specs/conformed-args args)
+
+        mm
+        (schemas/conformed-args args)
+
+        conformed-args-same? (? (= sm mm))
 
         ret                       
         (some->> conformed-args

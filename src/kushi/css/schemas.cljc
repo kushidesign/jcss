@@ -114,7 +114,7 @@
     [:or :keyword :string]
 
     ::s|kw|num
-    [:or :keyword :string :number]
+    [:or :keyword :string number?]
 
     ::css-double-quoted-string-value
     [:and :string [:fn #(re-find (re-pattern-be css-double-quoted-string-value-re) %)]]
@@ -168,7 +168,7 @@
     [:or ::s|kw|num ::cssfn ::css-value-vector]
 
     ::vector-containing-css-value-vectors
-    [:and :vector
+    [:and [:fn vector?]
      [:fn #(some (fn [v] (m/validate ::css-value-vector v {:registry registry})) %)]
      [:fn #(every? (fn [v] (m/validate ::css-value-base v {:registry registry})) %)]]
 
@@ -226,9 +226,10 @@
 
     ::supplied-selector
     [:and :string
-     [:fn #(or (re-find classname-with-dot-re (name %))
-               (re-find attribute-selector-re (name %))
-               (re-find id-with-hash-re (name %)))]]
+     [:orn
+      [:classname-with-dot  [:fn #(re-find classname-with-dot-re (name %))]]
+      [:attribute-selector  [:fn #(re-find attribute-selector-re (name %))]]
+      [:id-selector         [:fn #(re-find id-with-hash-re (name %))]]]]
 
 
     ;; ## Schemas for keyframes ------------------------------------------------
@@ -298,7 +299,10 @@
     ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
 
     ::valid-sx-arg
-    [:or ::supplied-selector ::style-map2 ::css-rule-call]
+    [:orn
+     [:supplied-selector ::supplied-selector]
+     [:style-map         ::style-map2]
+     [:css-rule-call     ::css-rule-call]]
 
     ::sx-args
     [:sequential ::valid-sx-arg]
@@ -328,6 +332,17 @@
 
 (defn tuple? [v] (and (vector? v) (= 2 (count v))))
 
+(defn- tags->vecs
+  [x]
+  (cond
+    (instance? malli.core.Tag x)
+    [(.-key x) (tags->vecs (.-value x))]
+
+    (sequential? x)
+    (mapv tags->vecs x)
+
+    :else x))
+
 (defn conformed-args
   "Returns a map of {:conformed-args parsed-args :invalid-args invalid-args}.
   Partitions args into valid/invalid, then parses the valid portion.
@@ -339,5 +354,5 @@
         invalid-args (when-not all-valid?
                        (seq (remove #(m/validate ::valid-sx-arg % {:registry registry}) args)))
         parsed       (m/parse ::sx-args valid-args {:registry registry})]
-    {:conformed-args parsed
+    {:conformed-args (tags->vecs parsed)
      :invalid-args   invalid-args}))
