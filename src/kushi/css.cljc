@@ -1,6 +1,6 @@
 (ns kushi.css
   (:require ;; for testing
- ;;  [taoensso.tufte :as tufte]
+   ;;  [taoensso.tufte :as tufte]
    [bling.core :refer [bling callout point-of-interest]]
    [bling.hifi :refer [hifi]]
    [bling.explain :refer [explain-malli]]
@@ -26,6 +26,7 @@
 ;; running `core-test/invalid-args`, which test validations that should NOT
 ;; pass (and hence print warnings)
 (def suppress-warnings-during-dev-for-testing-warnings? false)
+(def config {:convert-symbols-to-css-vars true})
 
 
 
@@ -896,14 +897,52 @@
 
 ;; API:
 
-;; css-rule  ?
-;; css-block ?
-;; css   ? (for css)
-;; style ? (for inline-styles that need a map)
-;; inline-style (for inline-styles that need a string)
+;; defcss         (takes sel and & args, returns nil)
+;; css            (takes sel and & args, returns string)
+;; css-block    ? (takes & args, returns string)
+;; style          (for inline-styles that need a map, returns array map)
+;; inline-style   (for inline-styles that need a string, returns string)
 
 ;; test failing cases with s/valid?
 
 ;; Project
 ;; kushi.css 
-;; kushi just includes all
+;;   - functions
+;;   - macros
+;;   - analyzer
+
+;; kushi
+;;   - ui
+;;   - design-tokens
+;;   - playground
+;;   - wizards (tooling)
+
+
+;; test validation logic with `_` in `[data=\"foo_bar\"]`
+;; `convert-symbols-to-css-vars` config option?  maybe not?
+
+
+;; Analyzer
+;; Get "graph" and store as state, incorporate with watcher, so only changed
+;; files get analyzed. 
+;; - could allow simple css bundling
+
+;; Maybe just write files, not default to lightning
+
+;; Only 3 or 4 includes 
+
+;; (1) global file
+;; - reset + user reset,
+;; - :root (tokens) + user tokens,
+;; - body stuff + user body stuff
+;; - font-face
+;; - keyframes
+;; - utility functions + user utility functions
+
+;; (2) kushi-components
+
+;; (3) user-styles
+;; - user-components styles
+;; - local-styling (styles to merge onto components)
+
+;; (4) overrides (necessary?, try leaving out)
