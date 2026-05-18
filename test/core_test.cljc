@@ -112,6 +112,11 @@
          (css-rule ".foo" {:c :red})
          ".foo {\n  color: red;\n}")))
   
+  (testing "with css-custom-prop"
+    (is (=
+         (css-rule ".foo" {:--foo 2 :c :$medium-red})
+         ".foo {\n  --foo: 2;\n  color: var(--medium-red);\n}")))
+
   (testing "single prop and value, css-var"
     (is (=
          (css-rule ".foo" {:c :$medium-red})
@@ -238,14 +243,6 @@
           [:100% {:transform "rotateY(360deg)"}])
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
-#_(css-rule
- "@keyframes yspinner"
- [:0% {:transform "rotateY(0deg)"}]
- #_[:100% {:transform "rotateY(360deg)"}])
-
-#_(? (s/explain ::specs/keyframe
-              [:0% {:transform "rotateY(0deg)"}]))
-
-
-#_(printcss myccc)
-
+(?css-rule ".yspinner"
+           {:--bang 2
+            :color :red})

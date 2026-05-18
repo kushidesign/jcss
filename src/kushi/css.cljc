@@ -847,14 +847,9 @@
                                                       fname
                                                       sel)]
                    (str sel " " css-str)))))))
-       (catch Throwable e
-         (fireworks.messaging/caught-exception
-          e
-          (merge (meta &form)
-                 {:header "[kushi.core/css-rule*]"
-                  :type   :error
-                  :form   &form
-                  :regex  #"^kushi\."})))))
+       (catch #?(:cljs js/Object :clj Throwable)
+               e
+          (println "WARNING [lasertag.core/?] Unable to print value"))))
 
 
 (defmacro ^:public css-rule
@@ -870,9 +865,7 @@
   (printcss (css-rule* sel args &form &env)))
 
 
-;; Finish test suite
 
-;; Fix css-prop-stack & trim specs file 
 
 ;; Use robots to convert specs to Malli
 
@@ -895,5 +888,3 @@
 ;; Project
 ;; kushi.css 
 ;; kushi just includes all
-
-
