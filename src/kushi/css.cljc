@@ -897,6 +897,16 @@
 
 ;; API:
 
+;; stylesheet     (takes optional config map & and css/defcss calls)
+'(stylesheet
+  ".foo"
+  {:color :green}
+
+  "#other-selector"
+  (array-map
+   :.foo    :10px
+   :.height :200px))
+
 ;; defcss         (takes sel and & args, returns nil)
 ;; css            (takes sel and & args, returns string)
 ;; css-block    ? (takes & args, returns string)
@@ -921,6 +931,7 @@
 ;; test validation logic with `_` in `[data=\"foo_bar\"]`
 ;; `convert-symbols-to-css-vars` config option?  maybe not?
 ;; example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
+;; Consider adding leading 
 
 ;; Analyzer
 ;; Get "graph" and store as state, incorporate with watcher, so only changed
