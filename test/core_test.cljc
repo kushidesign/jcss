@@ -2,9 +2,10 @@
   (:require #?(:clj  [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])
             [fireworks.core :refer [? !? ?> !?>]]
-            [clojure.spec.alpha :as s]
+            [bling.explain :refer [explain-malli]]
             [lasertag.core]
-            [kushi.css.specs :as specs]
+            [kushi.css.schemas :as schemas]
+            [malli.core :as m]
             [kushi.css.util :refer [maybe
                                     keyed
                                     nameable?
@@ -17,7 +18,7 @@
             [kushi.css :refer [css-rule ?css-rule css-rule*]]))
 
 (defn validate [& args]
-  (s/valid? ::specs/css-rule-args args))
+  (schemas/valid? ::schemas/css-rule-args args))
 
 
 #_(deftest invalid-args
@@ -248,4 +249,8 @@
           [:100% {:transform "rotateY(360deg)"}])
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
-()
+
+
+(explain-malli ::schemas/css-args-schema '(css-rule 12 #_"@keyframes duh" [:50% {:color :red}]))
+
+(? (m/validate [:cat [:= 'css-rule] ::schemas/css-selector ::schemas/style-map2] ['css-rule ".duh" {:&p {:color :red}}]))

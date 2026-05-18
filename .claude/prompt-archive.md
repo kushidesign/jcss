@@ -1,3 +1,15 @@
+### Debug malli explain in macro
+#### 2026-05-18
+- **Prompt**: On line 844 `kushi.css`, call to `malli.core/explain` is causing error.
+- **Outcome**: The `malli.core/explain` call was inside `css-rule*` which runs at macro expansion time. It returned a map containing Malli schema reify objects that can't be serialized into bytecode (`Can't embed object in code, maybe print-dup not defined`). Removed the debug call — it was the last expression in a `do` block, so its return value was being emitted as macro output. The `rule-selector-warning` call (which returns `nil`) is now the only expression.
+- **Files**: `src/kushi/css.cljc`
+
+### Fully replace Spec with Malli
+#### 2026-05-17
+- **Prompt**: Change all usage of clojure spec functions in `kushi.css` and `core-test` and specs to equivalent malli functions.
+- **Outcome**: Replaced all `s/valid?` with `schemas/valid?`, `s/conform` with `schemas/parse`, and `partition-by-spec` with `partition-by-pred` + `schemas/valid?`. Updated `::vectorized-style-map-with-reorderables` to use `:orn` for tagged parsing. Added public `parse` helper and made `tags->vecs` public in schemas. Removed `clojure.spec.alpha` and `kushi.css.specs` requires from `css.cljc`, `hydrated.cljc`, and `core-test.cljc`. The `specs.cljc` file remains but is no longer referenced.
+- **Files**: `src/kushi/css.cljc`, `src/kushi/css/hydrated.cljc`, `src/kushi/css/schemas.cljc`, `test/core_test.cljc`
+
 ### Port specs to Malli schemas
 #### 2026-05-17
 - **Prompt**: Create `kushi.css.schemas` as a Malli port of `kushi.css.specs`. Copy regex defs and helper fns; translate all `s/def` specs to Malli schemas; no changes to other namespaces.

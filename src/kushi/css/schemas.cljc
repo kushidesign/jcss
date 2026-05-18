@@ -1,5 +1,6 @@
 (ns kushi.css.schemas
   (:require [malli.core :as m]
+            [malli.registry :as mr]
             [clojure.string :as string]
             [kushi.css.defs :as defs]))
 
@@ -98,217 +99,228 @@
 (declare registry)
 
 (def registry
-  (merge
-   (m/default-schemas)
-   {
+  (mr/set-default-registry!
+   (merge
+    (m/default-schemas)
+    {
 
-    ;; ## Schemas for shared use ------------------------------------------------
+     ;; ## Schemas for shared use ------------------------------------------------
+     
+     ::css-file-path
+     [:and :string [:fn #(re-find #"\.css$" %)]]
 
-    ::css-file-path
-    [:and :string [:fn #(re-find #"\.css$" %)]]
+     ::nameable
+     [:or :keyword :string :symbol]
 
-    ::nameable
-    [:or :keyword :string :symbol]
+     ::s|kw
+     [:or :keyword :string]
 
-    ::s|kw
-    [:or :keyword :string]
-
-    ::s|kw|num
-    [:or :keyword :string number?]
-
-    ::css-double-quoted-string-value
-    [:and :string [:fn #(re-find (re-pattern-be css-double-quoted-string-value-re) %)]]
-
-
-    ;; ## Schemas for css-selectors --------------------------------------------
-
-    ::css-selector
-    [:and :string [:fn #(re-find css-selector-re %)]]
-
-
-    ;; ## Schemas for at-rule-selectors ----------------------------------------
-
-    ::at-selector
-    [:and :string [:fn #(re-find #"^@.+$" %)]]
-
-    ::keyframe-selector
-    [:and :string [:fn #(re-find #"^@keyframes [a-zA-Z0-1_-]+.*$" %)]]
-
-    ::layer-selector
-    [:and :string [:fn #(re-find #"^@layer [a-zA-Z0-1_-]+.*$" %)]]
-
-
-    ;; ## Schemas for css-values -----------------------------------------------
-
-    ::cssfn-list
-    [:fn #(and (list? %) (symbol? (first %)))]
-
-    ::quoted-cssfn-list
-    [:fn #(and (seq? %)
-               (= 2 (count %))
-               (= 'quote (first %))
-               (and (list? (second %)) (symbol? (first (second %)))))]
-
-    ::cssfn
-    [:or ::quoted-cssfn-list ::cssfn-list]
-
-    ::vector-of-cssfns
-    [:and [:vector ::cssfn] [:fn #(>= (count %) 1)]]
-
-    ::vector-of-scalars
-    [:and [:vector ::s|kw|num] [:fn #(>= (count %) 1)]]
-
-    ::vector-of-scalars-and-cssfns
-    [:and [:vector [:or ::s|kw|num ::cssfn]] [:fn #(>= (count %) 1)]]
-
-    ::css-value-vector
-    [:or ::vector-of-cssfns ::vector-of-scalars ::vector-of-scalars-and-cssfns]
-
-    ::css-value-base
-    [:or ::s|kw|num ::cssfn ::css-value-vector]
-
-    ::vector-containing-css-value-vectors
-    [:and [:fn vector?]
-     [:fn #(some (fn [v] (m/validate ::css-value-vector v {:registry registry})) %)]
-     [:fn #(every? (fn [v] (m/validate ::css-value-base v {:registry registry})) %)]]
-
-    ::css-value
-    [:or
      ::s|kw|num
+     [:or :keyword :string number?]
+
+     ::css-double-quoted-string-value
+     [:and :string [:fn #(re-find (re-pattern-be css-double-quoted-string-value-re) %)]]
+
+
+     ;; ## Schemas for css-selectors --------------------------------------------
+     
+     ::css-selector
+     [:and :string [:fn #(re-find css-selector-re %)]]
+
+
+     ;; ## Schemas for at-rule-selectors ----------------------------------------
+     
+     ::at-selector
+     [:and :string [:fn #(re-find #"^@.+$" %)]]
+
+     ::keyframe-selector
+     [:and :string [:fn #(re-find #"^@keyframes [a-zA-Z0-1_-]+.*$" %)]]
+
+     ::layer-selector
+     [:and :string [:fn #(re-find #"^@layer [a-zA-Z0-1_-]+.*$" %)]]
+
+
+     ;; ## Schemas for css-values -----------------------------------------------
+     
+     ::cssfn-list
+     [:fn #(and (list? %) (symbol? (first %)))]
+
+     ::quoted-cssfn-list
+     [:fn #(and (seq? %)
+                (= 2 (count %))
+                (= 'quote (first %))
+                (and (list? (second %)) (symbol? (first (second %)))))]
+
      ::cssfn
+     [:or ::quoted-cssfn-list ::cssfn-list]
+
      ::vector-of-cssfns
+     [:and [:vector ::cssfn] [:fn #(>= (count %) 1)]]
+
      ::vector-of-scalars
+     [:and [:vector ::s|kw|num] [:fn #(>= (count %) 1)]]
+
      ::vector-of-scalars-and-cssfns
-     ::vector-containing-css-value-vectors]
+     [:and [:vector [:or ::s|kw|num ::cssfn]] [:fn #(>= (count %) 1)]]
+
+     ::css-value-vector
+     [:or ::vector-of-cssfns ::vector-of-scalars ::vector-of-scalars-and-cssfns]
+
+     ::css-value-base
+     [:or ::s|kw|num ::cssfn ::css-value-vector]
+
+     ::vector-containing-css-value-vectors
+     [:and [:fn vector?]
+      [:fn #(some (fn [v] (m/validate ::css-value-vector v {:registry registry})) %)]
+      [:fn #(every? (fn [v] (m/validate ::css-value-base v {:registry registry})) %)]]
+
+     ::css-value
+     [:or
+      ::s|kw|num
+      ::cssfn
+      ::vector-of-cssfns
+      ::vector-of-scalars
+      ::vector-of-scalars-and-cssfns
+      ::vector-containing-css-value-vectors]
 
 
-    ;; ## Schemas for css-props ------------------------------------------------
+     ;; ## Schemas for css-props ------------------------------------------------
+     
+     ::css-prop-standard-potential
+     [:and ::s|kw [:fn #(re-find #"^-?[a-z-]+$" (name %))]]
 
-    ::css-prop-standard-potential
-    [:and ::s|kw [:fn #(re-find #"^-?[a-z-]+$" (name %))]]
+     ::css-custom-prop
+     [:and ::s|kw [:fn #(string/starts-with? (name %) "--")]]
 
-    ::css-custom-prop
-    [:and ::s|kw [:fn #(string/starts-with? (name %) "--")]]
+     ::bare-pseudo-class
+     [:fn #(let [nm (name %)]
+             (when-not (string/starts-with? nm ":")
+               (when-let [[_ x] (re-find #"^([a-z]+)" nm)]
+                 (contains? defs/pseudo-classes-set (keyword x)))))]
 
-    ::bare-pseudo-class
-    [:fn #(let [nm (name %)]
-            (when-not (string/starts-with? nm ":")
-              (when-let [[_ x] (re-find #"^([a-z]+)" nm)]
-                (contains? defs/pseudo-classes-set (keyword x)))))]
+     ::namespaced-kw
+     [:fn #(re-find #"^:[a-z0-9-_\.]+/[a-z]+$" (str %))]
 
-    ::namespaced-kw
-    [:fn #(re-find #"^:[a-z0-9-_\.]+/[a-z]+$" (str %))]
+     ::breakpoint
+     [:fn #(re-find #"^:?media/[a-zA-Z0-9-_\.\?\+\*]+$" (str %))]
 
-    ::breakpoint
-    [:fn #(re-find #"^:?media/[a-zA-Z0-9-_\.\?\+\*]+$" (str %))]
+     ;; Nesting property — always takes a map.
+     ;; e.g. "&p", "&li>p:hover", "@supports..."
+     ::css-prop-stack
+     [:and ::s|kw
+      [:fn #(if (m/validate ::breakpoint % {:registry registry})
+              true
+              (not (m/validate ::namespaced-kw % {:registry registry})))]
+      [:fn #(and (or (string/starts-with? (name %) "&")
+                     (string/starts-with? (name %) "@"))
+                 (re-find css-prop-stack-re (name %)))]
+      [:fn #(not (m/validate ::bare-pseudo-class % {:registry registry}))]]
 
-    ;; Nesting property — always takes a map.
-    ;; e.g. "&p", "&li>p:hover", "@supports..."
-    ::css-prop-stack
-    [:and ::s|kw
-     [:fn #(if (m/validate ::breakpoint % {:registry registry})
-             true
-             (not (m/validate ::namespaced-kw % {:registry registry})))]
-     [:fn #(and (or (string/starts-with? (name %) "&")
-                    (string/starts-with? (name %) "@"))
-                (re-find css-prop-stack-re (name %)))]
-     [:fn #(not (m/validate ::bare-pseudo-class % {:registry registry}))]]
+     ::at-rule
+     [:and ::s|kw [:fn #(string/starts-with? (name %) "@")]]
 
-    ::at-rule
-    [:and ::s|kw [:fn #(string/starts-with? (name %) "@")]]
-
-    ::css-prop-for-style-attribute
-    [:and ::s|kw
-     [:fn #(re-find (re-pattern css-prop-for-style-attribute-re-base) (name %))]]
-
-
-    ;; ## Schemas for classes --------------------------------------------------
-
-    ::supplied-selector
-    [:and :string
-     [:orn
-      [:classname-with-dot  [:fn #(re-find classname-with-dot-re (name %))]]
-      [:attribute-selector  [:fn #(re-find attribute-selector-re (name %))]]
-      [:id-selector         [:fn #(re-find id-with-hash-re (name %))]]]]
+     ::css-prop-for-style-attribute
+     [:and ::s|kw
+      [:fn #(re-find (re-pattern css-prop-for-style-attribute-re-base) (name %))]]
 
 
-    ;; ## Schemas for keyframes ------------------------------------------------
-
-    ::keyframe-ident
-    [:enum :from :to "from" "to"]
-
-    ::keyframe-percentage
-    [:and ::s|kw
-     [:fn #(re-find #"^100%$|^[0-9][0-9]?(?:\.[0-9]+)?%$" (name %))]]
-
-    ::keyframe-name
-    [:or ::keyframe-ident ::keyframe-percentage]
-
-    ::keyframe
-    [:tuple ::keyframe-name ::style-map2]
+     ;; ## Schemas for classes --------------------------------------------------
+     
+     ::supplied-selector
+     [:and :string
+      [:orn
+       [:classname-with-dot  [:fn #(re-find classname-with-dot-re (name %))]]
+       [:attribute-selector  [:fn #(re-find attribute-selector-re (name %))]]
+       [:id-selector         [:fn #(re-find id-with-hash-re (name %))]]]]
 
 
-    ;; ## Schemas for style-maps -----------------------------------------------
+     ;; ## Schemas for keyframes ------------------------------------------------
+     
+     ::keyframe-ident
+     [:enum :from :to "from" "to"]
 
-    ;; ::style-map2 and ::style-map2-entry are mutually recursive.
-    ;; Malli resolves registry keyword refs lazily, so this is safe.
+     ::keyframe-percentage
+     [:and ::s|kw
+      [:fn #(re-find #"^100%$|^[0-9][0-9]?(?:\.[0-9]+)?%$" (name %))]]
 
-    ::css-prop+css-value
-    [:tuple ::css-prop-standard-potential ::css-value]
+     ::keyframe-name
+     [:or ::keyframe-ident ::keyframe-percentage]
 
-    ::css-prop-stack+style-map
-    [:tuple ::css-prop-stack ::style-map2]
+     ::keyframe
+     [:tuple ::keyframe-name ::style-map2]
 
-    ::breakpoint+style-map
-    [:tuple ::breakpoint ::style-map2]
 
-    ::style-map2-entry
-    [:or
+     ;; ## Schemas for style-maps -----------------------------------------------
+     
+     ;; ::style-map2 and ::style-map2-entry are mutually recursive.
+     ;; Malli resolves registry keyword refs lazily, so this is safe.
+     
      ::css-prop+css-value
+     [:tuple ::css-prop-standard-potential ::css-value]
+
      ::css-prop-stack+style-map
-     ::breakpoint+style-map]
+     [:tuple ::css-prop-stack ::style-map2]
 
-    ::style-map2
-    [:and :map
-     [:fn #(every? (fn [entry]
-                     (m/validate ::style-map2-entry (vec entry) {:registry registry}))
-                   %)]]
+     ::breakpoint+style-map
+     [:tuple ::breakpoint ::style-map2]
 
-    ::style-map-for-style-attribute
-    [:map-of ::css-prop-for-style-attribute [:or ::css-value [:fn list?]]]
+     ::style-map2-entry
+     [:or
+      ::css-prop+css-value
+      ::css-prop-stack+style-map
+      ::breakpoint+style-map]
 
+     ::style-map2
+     [:and :map
+      [:fn #(every? (fn [entry]
+                      (m/validate ::style-map2-entry (vec entry) {:registry registry}))
+                    %)]]
 
-    ;; ## Schemas for prop reordering ------------------------------------------
-
-    ::vectorized-style-map-with-reorderables
-    [:sequential
-     [:fn #(let [t? (and (vector? %) (= 2 (count %)))]
-             (or (and t? (string/starts-with? (first %) "@media"))
-                 (and t? (string/starts-with? (first %) "@supports"))
-                 (and t? (re-find #"^&:(?:link|visited|focus|hover|active)" (first %)))
-                 (and t? (re-find #"^&" (first %)))
-                 (vector? %)))]]
+     ::style-map-for-style-attribute
+     [:map-of ::css-prop-for-style-attribute [:or ::css-value [:fn list?]]]
 
 
-    ;; ## Schemas for css-rule-call --------------------------------------------
+     ;; ## Schemas for prop reordering ------------------------------------------
+     
+     ::vectorized-style-map-with-reorderables
+     [:sequential
+      [:orn
+       [:media    [:fn #(and (vector? %) (= 2 (count %))
+                             (string/starts-with? (first %) "@media"))]]
+       [:supports [:fn #(and (vector? %) (= 2 (count %))
+                             (string/starts-with? (first %) "@supports"))]]
+       [:lvfha    [:fn #(and (vector? %) (= 2 (count %))
+                             (re-find #"^&:(?:link|visited|focus|hover|active)" (first %)))]]
+       [:nested   [:fn #(and (vector? %) (= 2 (count %))
+                             (re-find #"^&" (first %)))]]
+       [:other    [:fn vector?]]]]
 
-    ::css-rule-call
-    [:fn #(and (list? %) (= 'css-rule (nth % 0 nil)))]
 
+     ;; ## Schemas for css-rule-call --------------------------------------------
+     
+     ::css-rule-call
+     [:fn #(and (list? %) (= 'css-rule (nth % 0 nil)))]
 
-    ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
+     ;; ## Schemas for args to `css-rule` ---------------------------------------
+     ::css-args-schema
+     [:or
+      [:cat [:= 'css-rule] ::keyframe-selector [:+ ::keyframe]]
+      [:cat [:= 'css-rule] ::css-selector ::style-map2]]
 
-    ::valid-sx-arg
-    [:orn
-     [:supplied-selector ::supplied-selector]
-     [:style-map         ::style-map2]
-     [:css-rule-call     ::css-rule-call]]
+     ;; ## Schemas for args to `sx`, `css`, and `defcss` macros -----------------
+     
+     ::valid-sx-arg
+     [:orn
+      [:supplied-selector ::supplied-selector]
+      [:style-map         ::style-map2]
+      [:css-rule-call     ::css-rule-call]]
 
-    ::sx-args
-    [:sequential ::valid-sx-arg]
+     ::sx-args
+     [:sequential ::valid-sx-arg]
 
-    ::css-rule-args
-    [:cat ::supplied-selector ::valid-sx-arg]}))
+     ::css-rule-args
+     [:cat ::supplied-selector ::valid-sx-arg]})))
+
 
 
 ;; -----------------------------------------------------------------------------
@@ -332,7 +344,7 @@
 
 (defn tuple? [v] (and (vector? v) (= 2 (count v))))
 
-(defn- tags->vecs
+(defn tags->vecs
   [x]
   (cond
     (instance? malli.core.Tag x)
@@ -342,6 +354,10 @@
     (mapv tags->vecs x)
 
     :else x))
+
+(defn parse
+  [schema value]
+  (tags->vecs (m/parse schema value {:registry registry})))
 
 (defn conformed-args
   "Returns a map of {:conformed-args parsed-args :invalid-args invalid-args}.

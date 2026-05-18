@@ -1,7 +1,6 @@
 (ns kushi.css.hydrated
   (:require
    [fireworks.core :refer [? !? ?> !?>]]
-   [clojure.spec.alpha :as s]
    [clojure.string :as string]
    [clojure.walk :refer [prewalk postwalk]]
    [fireworks.macros :refer [keyed]]
@@ -12,7 +11,7 @@
    [kushi.css.media :as media]
    [kushi.css.shorthand :as shorthand]
    [kushi.css.cssfn]
-   [kushi.css.specs :as specs]
+   [kushi.css.schemas :as schemas]
    [kushi.css.util :refer [more-than-one? partition-by-pred vec-of-vecs? when-> when->>]]
    [clojure.walk :as walk]
    [clojure.string :as str]))
@@ -22,9 +21,9 @@
 (defn str+ [s]
   (if (string/index-of s "`")
     (-> s
-        (string/replace specs/css-custom-property-re
+        (string/replace schemas/css-custom-property-re
                         "var(--$1)")
-        (string/replace specs/runtime-var-re
+        (string/replace schemas/runtime-var-re
                         "var(--_$1)"))
     s))
 
@@ -171,7 +170,7 @@
 
 (defn hydrated-prop2 [prop]
   (str/replace
-   (if (s/valid? ::specs/breakpoint prop)
+   (if (schemas/valid? ::schemas/breakpoint prop)
      (if-let [m (get media/media
                      (keyword
                       (name (if (string? prop)
@@ -188,13 +187,13 @@
 
 (defn- hydrate-vector-values [prop v]
   (cond
-    (s/valid? ::specs/vector-of-scalars v)
+    (schemas/valid? ::schemas/vector-of-scalars v)
     [prop (string/join ", " v)]
 
-    ;; (s/valid? ::specs/vector-of-cssfns v)
+    ;; (schemas/valid? ::schemas/vector-of-cssfns v)
     ;; [prop (string/join ", " (mapv hydrated-css-fn v))]
 
-    ;; (s/valid? ::specs/vector-of-scalars-and-cssfns v)
+    ;; (schemas/valid? ::schemas/vector-of-scalars-and-cssfns v)
     ;; [prop (string/join ", " (mapv #(if (list? %) (hydrated-css-fn %) %) v))]
     ))
 
@@ -213,7 +212,7 @@
                             (when-> vector?)
                             (when-> #(= (count %) 2)))]
     (if (and (or (string? prop) (keyword? prop))
-             (s/valid? ::specs/vector-containing-css-value-vectors v))
+             (schemas/valid? ::schemas/vector-containing-css-value-vectors v))
       [prop
        (mapv #(if (vector? %)
                 (let [children->strs
@@ -237,16 +236,16 @@
     x))
 
 (defn- cssfn? [x]
-  (s/valid? ::specs/cssfn x))
+  (schemas/valid? ::schemas/cssfn x))
 
 (defn- quoted-cssfn? [x]
-  (s/valid? ::specs/quoted-cssfn-list x))
+  (schemas/valid? ::schemas/quoted-cssfn-list x))
 
 (defn- normalized-css-fn-seq*
   "If cssfn list is a Cons like `(quote (calc (+ 1 2)))`, it gets converted to
    `(calc (+ 1 2))`"
   [v]
-  (if (s/valid? ::specs/quoted-cssfn-list v)
+  (if (schemas/valid? ::schemas/quoted-cssfn-list v)
     (second v)
     v))
 
@@ -363,7 +362,7 @@
   (or (and (vec-of-vecs? x)
            (more-than-one? x)
            (let [coll
-                 (s/conform ::specs/vectorized-style-map-with-reorderables x)
+                 (schemas/parse ::schemas/vectorized-style-map-with-reorderables x)
 
                  {:keys [other nested supports lvfha media]}
                  (reduce (fn [m [k x]]

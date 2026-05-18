@@ -1,28 +1,21 @@
 (ns kushi.css
   (:require ;; for testing
-   ;;  [taoensso.tufte :as tufte]
+ ;;  [taoensso.tufte :as tufte]
    [bling.core :refer [bling callout point-of-interest]]
    [bling.hifi :refer [hifi]]
-   [clojure.spec.alpha :as s]
+   [bling.explain :refer [explain-malli]]
    [clojure.string :as str ]
    [clojure.walk :as walk :refer [postwalk prewalk]]
-   [fireworks.core :refer [!? ? ?flop pprint]]
-   [fireworks.sample]
+   [fireworks.core :refer [!? ? pprint]]
    [fireworks.messaging]
+   [fireworks.sample]
    [kushi.css.defs :as defs]
    [kushi.css.hydrated :as hydrated]
-   [kushi.css.specs :as specs]
    [kushi.css.schemas :as schemas]
-   [malli.core :as malli]
-   [kushi.css.util :as util :refer [printcss
-                                    keyed 
-                                    beautify-css
-                                    more-than-one?
-                                    spaces
-                                    partition-by-pred
-                                    partition-by-spec
-                                    vec-of-vecs?]]
-   [kushi.css.media :as media]))
+   [kushi.css.util :as util :refer [beautify-css keyed partition-by-pred
+                                    printcss spaces]]
+   [lasertag.core :as lasertag]
+   [malli.core]))
 
 
 
@@ -116,7 +109,7 @@
     :body   (bling "When constructing an @keyframes rule with\n"
                    [:bold 'kushi.core/defcss] ", the first argument should be:\n"
                    "\"@keyframes <your-animation-name>\"\n"
-                   (str ::specs/keyframe-selector))}))
+                   (str ::schemas/keyframe-selector))}))
 
 (defn bad-at-layer-name-warning [sel &form]
   (generic-warning
@@ -127,7 +120,7 @@
     :body   (bling "When constructing an @layer rule with\n"
                    [:bold 'kushi.core/defcss] ", the first argument should be:\n"
                    "\"@layer <your-layer-name> <your-selector>\"\n\n"
-                   (str ::specs/layer-selector))}))
+                   (str ::schemas/layer-selector))}))
 
 (defn rule-selector-warning
   "Prints warning"
@@ -286,7 +279,7 @@
        "\n\n\n"
        [:italic "The value of the :style entry is validated with:"]
        "\n\n    "
-       (bling.hifi/hifi ::specs/style-map-for-style-attribute)
+       (bling.hifi/hifi ::schemas/style-map-for-style-attribute)
        "\n\n"]))}))
 
 
@@ -325,7 +318,7 @@
                 "?"
                 "\n\n"])))
     :body   
-    (let [spec-data (s/form ::specs/valid-sx-arg)]
+    (let [spec-data nil]
       (bling
        [:p
         [:br]
@@ -333,8 +326,8 @@
                    "All args beyond the first are validated with:"
                    "All args are validated with:")]
         [:br]
-        [:bold (str ::specs/valid-sx-arg)]]
-       
+        [:bold (str ::schemas/valid-sx-arg)]]
+
        (when false
          (bad-args-spec-details spec-data))
        
@@ -358,7 +351,7 @@
                       "All args beyond the first are validated with:"
                       "All args are validated with:")]
            "\n  "
-           [:bold (str ::specs/valid-sx-arg)]
+           [:bold (str ::schemas/valid-sx-arg)]
            "\n\n"]
           
           (when false (bad-args-spec-details spec-data))
@@ -410,7 +403,7 @@
 
 
 (defn- conformed-map* 
-  "Expects a vector of vectors, the output of `(s/conform ::specs/sx-args args)`"
+  "Expects a vector of vectors, the output of `(schemas/conformed-args args)`"
   [coll]
   (reduce (fn [m [k v]]
             (assoc m
@@ -676,15 +669,10 @@
 (defn nested-css-block
   "Returns a potentially nested block of css"
   [args &form &env fname sel]
-  (let [{:keys [conformed-args invalid-args] :as sm}
-        (specs/conformed-args args)
-
-        mm
+  (let [{:keys [conformed-args invalid-args]}
         (schemas/conformed-args args)
 
-        conformed-args-same? (? (= sm mm))
-
-        ret                       
+        ret
         (some->> conformed-args
                  css-block*
                  :css-block)]
@@ -776,6 +764,7 @@
   ;; Check if user supplied bad at-rule name, forgetting a leading "@".
   #_(when true #_(= sel ".colorway-neutral")
         (? :pp args #_(-> args first keys)))
+
   (try (let [sel   (if (string? sel)
                      (util/double-quote-data-attr-selector-values sel)
                      sel)
@@ -789,7 +778,7 @@
 
            (bad-at-rule-name-warning sel &form)
 
-           (if (s/valid? ::specs/at-selector sel)
+           (if (schemas/valid? ::schemas/at-selector sel)
 
              ;; CSS at-rule -----------------------------------------------
              (let [f     (fn [sel args]
@@ -803,9 +792,9 @@
                (cond
                  ;; @ keyframes ---------------------------
                  (str/starts-with? sel "@keyframes")
-                 (if-not (s/valid? ::specs/keyframe-selector sel)
+                 (if-not (schemas/valid? ::schemas/keyframe-selector sel)
                    (bad-at-keyframes-name-warning sel &form)
-                   (let [[vecs bad-vecs] (partition-by-spec ::specs/keyframe args)]
+                   (let [[vecs bad-vecs] (partition-by-pred #(schemas/valid? ::schemas/keyframe %) args)]
                      (if (seq bad-vecs)
                        (bad-at-rule-arg-warning bad-vecs &form)
                        (let [blocks (for [[nested-sel m] vecs]
@@ -816,20 +805,20 @@
                  ;; TODO make work with @layer to define multiple rules
                  ;; TODO - share with kushi.css.build.analyze
                  (str/starts-with? sel "@layer")
-                 (if-not (s/valid? ::specs/layer-selector sel)
+                 (if-not (schemas/valid? ::schemas/layer-selector sel)
                    (bad-at-layer-name-warning sel &form)
                    (let [[_ layer & sel-bits]
                          (str/split sel #"[\t\n\r\s]+")]
                      (str "@layer " layer " {\n  "
                           (str/replace (f (str/join " " sel-bits) args)
-                                          #"\n"
-                                          "\n  ")
+                                       #"\n"
+                                       "\n  ")
                           "\n}")))
                  
                  ;; CSS at-rule with nested css rules ------
                  ;; TODO
                  ;;  - created ::nested-css-rule spec
-                 ;;  - then use partition-by-spec to remove bad ones and warn
+                 ;;  - then use partition-by-pred to remove bad ones and warn
                  (every? #(and (list? %) (= (first %) 'css-rule)) args)
                  (let [blocks (for [[_ nested-sel & style-args] args]
                                 (f nested-sel style-args))]
@@ -840,13 +829,21 @@
                  (do (f sel args))))
 
              ;; Normal css-rule -------------------------------------------
-             (if-not (s/valid? ::specs/css-selector sel)
-               (rule-selector-warning (if (map? sel)
-                                                        (:selector sel)
-                                                        sel)
-                                                      &form)
+             (if-not (schemas/valid? ::schemas/css-selector sel)
+               (do
+
+                 (explain-malli [:and
+                                 :string
+                                 [:fn #(re-find schemas/css-selector-re %)]]
+                                sel
+                                (meta &form))
+
+                 (rule-selector-warning (if (map? sel)
+                                          (:selector sel)
+                                          sel)
+                                        &form))
+
                (let [sel (if (map? sel) (:selector sel) sel)]
-                 
                  (when-let [css-str (nested-css-block args
                                                       &form
                                                       &env
@@ -855,7 +852,7 @@
                    (str sel " " css-str)))))))
        (catch #?(:cljs js/Object :clj Throwable)
                e
-          (println "WARNING [lasertag.core/?] Unable to print value"))))
+          (println e))))
 
 
 (defmacro ^:public css-rule
@@ -872,12 +869,25 @@
 
 
 
+;; Use bling.explain/explain-malli
 
-;; Use robots to convert specs to Malli
+;; First need to create a schema for css-rule that:
+;; has different profiles for different signatures, use malli [:or]:
 
-;; Use malli-explain to call out bad args
+;; @charset
+;; @keyframes
+;; @font-face
+;; @layer, @supports, @container
+;; normal
+;; reference: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules
 
-;; Malli-explain with sx2? Same?
+
+;; then use explain malli
+;; - Why is "Must satisfy" nil?
+;; - Why is Schema only a keyword? (related to registry?)
+;; - How to put custom error message in that schema (args profile) branch
+
+
 
 ;; Stopping point
 
