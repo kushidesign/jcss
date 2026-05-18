@@ -368,7 +368,8 @@
          #(if (s/valid? ::breakpoint %)
             true
             (not (s/valid? ::namespaced-kw %)))
-         #(re-find css-prop-stack-re (name %))
+         #(and (str/starts-with? (name %) "&")
+               (re-find css-prop-stack-re (name %)))
          #(not (s/valid? ::bare-pseudo-class %))
          ))
 

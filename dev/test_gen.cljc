@@ -1,0 +1,117 @@
+(ns test-gen
+  (:require [clojure.string :as str]
+            [clojure.walk :as walk]
+            [rewrite-clj.zip :as z]))
+
+;; ---- snapshot (pure sexpr transformer) --------------------------------
+
+(defn snapshot
+  "Walks a deftest sexpr, evaluates every (f ...) call found inside
+  (is (= (f ...) result)) forms where f matches f-sym by name, and
+  returns the updated sexpr with results replaced by actual values.
+
+  f-sym may be qualified or unqualified; matching is by name only.
+  The call is evaluated via the fully-qualified f-sym."
+  [f-sym deftest-as-form]
+  (let [f-name (name f-sym)]
+    (walk/prewalk
+      (fn [form]
+        (if (and (seq? form)
+                 (= 'is (first form))
+                 (let [eq (second form)]
+                   (and (seq? eq)
+                        (= '= (first eq))
+                        (seq? (second eq))
+                        (= f-name (name (first (second eq)))))))
+          (let [fn-call   (-> form second second)
+                qual-call (cons f-sym (rest fn-call))]
+            (list 'is (list '= fn-call (eval qual-call))))
+          form))
+      deftest-as-form)))
+
+;; ---- snapshot-runner (in-place file rewrite via rewrite-clj) ----------
+
+(defn- ns-sym->rel-path [ns-sym]
+  (-> (str ns-sym)
+      (str/replace "." "/")
+      (str/replace "-" "_")))
+
+(defn- find-ns-file [ns-sym]
+  (let [rel (ns-sym->rel-path ns-sym)]
+    (some (fn [dir]
+            (some (fn [ext]
+                    (let [f (clojure.java.io/file (str dir "/" rel ext))]
+                      (when (.exists f) (.getPath f))))
+                  [".cljc" ".clj" ".cljs"]))
+          ["src" "test"])))
+
+(defn- snapshot-deftest? [zloc]
+  (try
+    (let [s (z/sexpr zloc)]
+      (and (seq? s)
+           (= 'deftest (first s))
+           (symbol? (second s))
+           (:snapshot (meta (second s)))))
+    (catch Exception _ false)))
+
+(defn- inside-snapshot-deftest? [zloc]
+  (loop [loc (z/up zloc)]
+    (cond
+      (nil? loc)              false
+      (snapshot-deftest? loc) true
+      :else                   (recur (z/up loc)))))
+
+(defn- snapshot-is-form? [zloc f-sym]
+  (try
+    (let [s (z/sexpr zloc)]
+      (and (seq? s)
+           (= 'is (first s))
+           (let [eq (second s)]
+             (and (seq? eq)
+                  (= '= (first eq))
+                  (seq? (second eq))
+                  (= (name f-sym) (name (first (second eq))))))))
+    (catch Exception _ false)))
+
+(defn- replace-result
+  "Surgically replaces only the expected-result node in (is (= (f ...) result)),
+  preserving all surrounding whitespace and comments."
+  [zloc f-sym]
+  (let [fn-call   (-> zloc z/sexpr second second)
+        qual-call (cons f-sym (rest fn-call))
+        actual    (eval qual-call)
+        ;; Navigate: (is ...) -> is, -> (= ...) -> =, -> (f ...), -> result
+        res-zloc  (-> zloc z/down z/right z/down z/right z/right)]
+    (z/replace res-zloc (z/node (z/of-string (pr-str actual))))))
+
+(defn snapshot-runner
+  "Rewrites ns-sym's source file in place. For every (is (= (f ...) result))
+  form inside a ^:snapshot deftest where f matches f-sym by name, evaluates
+  the call and replaces result with the actual return value.
+  Formatting outside the changed nodes is preserved.
+
+  Example: (snapshot-runner 'kushi.css/css-rule 'core-test)"
+  [f-sym ns-sym]
+  (let [file (find-ns-file ns-sym)]
+    (when-not file
+      (throw (ex-info (str "Cannot find source file for namespace: " ns-sym) {})))
+    (let [result (loop [zloc (z/of-file file)]
+                   (if (z/end? zloc)
+                     zloc
+                     (if (and (snapshot-is-form? zloc f-sym)
+                              (inside-snapshot-deftest? zloc))
+                       (recur (z/next (replace-result zloc f-sym)))
+                       (recur (z/next zloc)))))]
+      (spit file (z/root-string result))
+      (println (str "Wrote updated snapshot tests to " file)))))
+
+(defn -main [& [f-sym-str ns-sym-str]]
+  (when (or (nil? f-sym-str) (nil? ns-sym-str))
+    (println "Usage: clojure -M:snapshot <f-sym> <ns-sym>")
+    (println "  e.g. clojure -M:snapshot kushi.css/css-rule core-test")
+    (System/exit 1))
+  (let [f-sym   (symbol f-sym-str)
+        ns-part (namespace f-sym)]
+    (when ns-part
+      (require (symbol ns-part)))
+    (snapshot-runner f-sym (symbol ns-sym-str))))

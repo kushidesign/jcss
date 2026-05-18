@@ -204,7 +204,7 @@
    "padding-inline-end"        {:tier 1}
    "padding-inline-start"      {:tier 1}
    "text-align"                {:tier 1,
-                                :vals {"c"  "center",
+                                :vals {"c"  "centered",
                                        "r"  "right",
                                        "l"  "left",
                                        "j"  "justify",

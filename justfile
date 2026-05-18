@@ -28,6 +28,11 @@ generate-tests:
 # Regenerate tests then run all
 test-fresh: generate-tests test-all
 
+# Update ^:snapshot deftest expected values in place
+# Usage: just snapshot kushi.css/css-rule core-test
+snapshot f ns:
+    bb script/snapshot.bb {{f}} {{ns}}
+
 # Interactive recipe picker
 choose:
     @just --choose
