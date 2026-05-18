@@ -872,17 +872,34 @@
   [sel & args]
   (printcss (css-rule* sel args &form &env)))
 
+
+
+;; fix printcss DONE
+
+;; Finish test suite
+
+;; Fix css-prop-stack & trim specs file 
+
+;; Use robots to convert specs to Malli
+
+;; Use malli-explain to call out bad args
+
+;; Malli-explain with sx2? Same?
+
+
+
+;; API:
+
 ;; css-rule  ?
 ;; css-block ?
-
 ;; css   ? (for css)
 ;; style ? (for inline-styles that need a map)
 ;; inline-style (for inline-styles that need a string)
 
-;; generate largish test-suite
 ;; test failing cases with s/valid?
 
 
-;; use robots to do conversion to Malli
 
-;; fix printcss
+;; Project
+;; kushi.css 
+;; kushi just includes all
