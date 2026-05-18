@@ -4,21 +4,8 @@
    [clojure.string :as string]
    [clojure.spec.alpha :as s]
    [kushi.css.util :as util :refer [keyed partition-by-spec]]
-   
-   [kushi.css.defs :as defs]
-   [clojure.string :as str]))
+   [kushi.css.defs :as defs] ))
 
-;; ----------------------------------------------------------------------------
-;; # Helper fns 
-;; ----------------------------------------------------------------------------
-
-(defn as-str [x]
-  (str (if (or (keyword? x)
-               (symbol? x))
-         (name x)
-         x)))
-
-(defn dot-kw->s [x] (subs (str x) 2))
 
 ;; -----------------------------------------------------------------------------
 ;; # Regular Expressions 
@@ -56,8 +43,6 @@
 (def css-prop-stack-allowables
   (str ":" css-prop-stack-first-char-allowables))
 
-(def css-value-shared-re-base "0-9a-zA-Z#%_:\\+\\/\\*\\ \\|\\(\\)\\.\\-\\$")
-
 
 
 ;; ## Tokenized string regexps ------------------------------------------------
@@ -80,70 +65,13 @@
 (def css-var-prop-re-base 
   "--[a-zA-Z0-9_-]+")
 
-(def css-style-string-prop-val-separator-re-base
-  ": ?")
-
-(def css-style-string-val-re-base
-  "[^;]+;?")
-
 (def css-prop-for-style-attribute-re-base
   (str (bookend unstacked-css-property-re-base) 
        "|" 
        (bookend css-var-prop-re-base)))
 
-(def css-prop-for-style-attribute-as-string-re-base
-  (str unstacked-css-property-re-base 
-       "|" 
-       css-var-prop-re-base))
-
-(def css-prop+value-for-style-attribute-as-string-re-base
-  (str "(?:"
-       css-prop-for-style-attribute-as-string-re-base 
-       ")"
-       css-style-string-prop-val-separator-re-base
-       css-style-string-val-re-base))
-
 (def css-prop-stack-re
   (re-pattern-be css-prop-stack-re-base))
-
-(def css-value-re-base
-  (alts-one-or-more  (str " "
-                          css-value-shared-re-base
-                          "\\\"\\`")))
-
-(def css-value-re
-  (re-pattern-be css-value-re-base))
-
-(def tok-str-re
-  (re-pattern-be (str 
-                  (alts-exactly-one css-prop-stack-first-char-allowables)
-                  css-prop-stack-re-base
-                  "--"
-                  css-value-re-base
-                  "(?:!important)?")))
-
-
-;; ## Tokenized keywords regexps ----------------------------------------------
-
-(def tok-kw-css-prop-stack-re-base
-  (alts-zero-or-more  css-prop-stack-allowables))
-
-(def tok-kw-css-prop-stack-re
-  (re-pattern-be tok-kw-css-prop-stack-re-base))
-
-(def tok-kw-css-value-re-base
-  (alts-one-or-more  css-value-shared-re-base))
-
-(def tok-kw-css-value-re
-  (re-pattern-be tok-kw-css-value-re-base))
-
-(def tok-kw-re
-  (re-pattern-be (str 
-                  (alts-exactly-one css-prop-stack-first-char-allowables)
-                  tok-kw-css-prop-stack-re-base
-                  "--"
-                  tok-kw-css-value-re-base
-                  "(?:!important)?")))
 
 
 
@@ -201,24 +129,7 @@
 (def css-custom-property-re
   (re-pattern (str "`\\$" var-re-base "`")))
 
-(def functional-pseudo-re
-  #"^([a-z-]+)\([^\)]+\)$")
-
-(def has-ancestor-re
-  #"^has-ancestor\(([^\)]+)\)")
-
 (def css-double-quoted-string-value-re "\"[^\"]*\"")
-
-(def only-valid-in-css-values-supplied-as-keywords
-  ["\\$"
-   "\\|\\|"])
-
-(def only-valid-in-css-values-supplied-as-keywords-re
-  (re-pattern 
-   (string/join
-    "|"
-    only-valid-in-css-values-supplied-as-keywords)))
-
 
 ;; -----------------------------------------------------------------------------
 ;; # Specs 
@@ -395,10 +306,6 @@
 
 
 ;; ## Specs for classes --------------------------------------------------------
-(s/def ::class-kw
-  (s/and keyword?
-         #(re-find classname-with-dot-re (name %))))
-
 (s/def ::supplied-selector
   (s/and string?
          (s/or :classname-with-dot
@@ -425,72 +332,8 @@
   (s/tuple ::keyframe-name ::style-map2))
 
 
-
-;; ## Specs for tokenized keywords ---------------------------------------------
-(s/def ::tok-kw
-  (s/and keyword? #(re-find tok-kw-re (name %))))
-
-
-;; Spec for the 'prop-side' (left in en) of a tokenized keyword e.g.:
-;; :sm:dark:hover:b--1px:solid:red
-;; ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-#_(s/def ::tok-kw-css-prop-stack
-  (s/and keyword? #(re-find tok-kw-css-prop-stack-re (name %))))
-
-
-;; Spec for the 'value-side' (right in en) of a tokenized keyword e.g.:
-;; :sm:dark:hover:b--1px:solid:red
-;;                   ^^^^^^^^^^^^^
-#_(s/def ::tok-kw-css-value
-  (s/and keyword? #(re-find tok-kw-css-value-re (name %))))
-
-
-
-;; ## Specs for tokenized strings ----------------------------------------------
-
-(s/def ::tok-str
-  (s/and string? #(re-find tok-str-re %)))
-
-
-
-;; ## Specs for style-attribute strings ----------------------------------------
-#_(s/def ::style-string-for-style-attribute
-  (s/and string?
-         #(re-find (? (re-pattern
-                       css-prop+value-for-style-attribute-as-string-re-base)) 
-                   %)))
-
-
-
-;; ## Specs for style-vecs -----------------------------------------------------
-
-;; TODO
-;; Adjust spec here for prohibiting things like "$" and "||" in css values
-;; passed as strings.
-;; It is used in kushi.css.hydrated/hydrated-stacks1
-#_(s/def ::semi-hydrated-style-vec
-  (s/tuple ::css-prop-stack ::css-value))
-
-#_(s/def ::style-vec
-  ;; TODO - is :css-value redundant here?
-  (s/tuple ::css-prop-stack #(or (s/valid? ::css-value %)
-                                 (s/valid? ::style-map-value %))))
-
-
-
 ;; ## Specs for style-maps -----------------------------------------------------
 
-;; (s/def ::style-map-value
-;;   #(or (s/valid? ::css-value %)
-;;        (s/valid? ::style-map2 %)))
-
-
-;; TODO this needs to be changed so that it can differentiate between:
-;; {:&p {:color :blue}}
-;; {:p :10px}
-
-;; (s/def ::style-map
-;;   (s/map-of ::css-prop-stack ::style-map-value))
 
 (s/def ::css-prop-stack+style-map
   (s/tuple ::css-prop-stack ::style-map2))
@@ -551,9 +394,6 @@
 
 ;; ## Specs for args to `sx` `css` and `defcss` macros -------------------------
 
-#_(s/def ::tokenized
-  #(or (s/valid? ::tok-str %)
-       (s/valid? ::tok-kw %)))
 
 (s/def ::valid-sx-arg
   (s/or 

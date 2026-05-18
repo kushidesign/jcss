@@ -29,7 +29,7 @@ At the end of each session, before exiting, append a summary entry to `.claude/s
 
 Claude reads prompts from `.claude/prompt-queue.md` when asked.
 
-When you say "run queue" or "process queue", Claude should:
+When you say "run queue" or "process queue", Claude should:       
 1. Read `.claude/prompt-queue.md`
 2. Process each prompt in order
 3. After completing each prompt, move it to `.claude/prompt-archive.md` with a timestamp and outcome
@@ -56,4 +56,20 @@ Archive format:
 - **Prompt**: [Original prompt]
 - **Outcome**: [What was done]
 - **Files**: [What changed]
+```
+
+## Writing top-level comments for major sections of a namespace, and the subsections.
+
+For top-level sections of a namespace, use top-level comments like this:
+
+```clojure
+;; -----------------------------------------------------------------------------
+;; # <top level description>
+;; -----------------------------------------------------------------------------
+```
+
+For second-level sections, comment like this:
+
+```clojure
+;; ## <second level description> -----------------------------------------------
 ```

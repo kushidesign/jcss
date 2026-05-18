@@ -206,6 +206,11 @@
     (is (=
          (css-rule ".foo" {"&.ancestor-class &" {:color :purple}})
          ".foo {\n  &.ancestor-class & {\n    color: purple;\n  }\n}")))
+
+  (testing "pseudo-element"
+    (is (=
+         (css-rule ".foo" {"&::before" {:content "\"hey\""}})
+         ".foo {\n  &::before {\n    content: \"hey\";\n  }\n}")))
   
   (testing "media-queries, features"
     (is (=
@@ -243,6 +248,4 @@
           [:100% {:transform "rotateY(360deg)"}])
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
-(?css-rule ".yspinner"
-           {:--bang 2
-            :color :red})
+
