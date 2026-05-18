@@ -1,5 +1,6 @@
 (ns test-gen
   (:require [clojure.string :as str]
+            [fireworks.core :refer [? !? ?> !?>]]
             [clojure.walk :as walk]
             [rewrite-clj.zip :as z]))
 
@@ -79,7 +80,8 @@
   [zloc f-sym]
   (let [fn-call   (-> zloc z/sexpr second second)
         qual-call (cons f-sym (rest fn-call))
-        actual    (eval qual-call)
+        actual    (do (println "\n\n")
+                      (eval qual-call))
         ;; Navigate: (is ...) -> is, -> (= ...) -> =, -> (f ...), -> result
         res-zloc  (-> zloc z/down z/right z/down z/right z/right)]
     (z/replace res-zloc (z/node (z/of-string (pr-str actual))))))

@@ -106,12 +106,17 @@
     (is (=
          (css-rule ".foo" {:color :red})
          ".foo {\n  color: red;\n}")))
-
+  
   (testing "single prop and value, shorthand"
     (is (=
          (css-rule ".foo" {:c :red})
          ".foo {\n  color: red;\n}")))
-
+  
+  (testing "single prop and value, css-var"
+    (is (=
+         (css-rule ".foo" {:c :$medium-red})
+         ".foo {\n  color: var(--medium-red);\n}")))
+  
   (testing "single prop and value, shorthand on both sides"
     (is (=
          (css-rule ".foo" {:ta :c})
@@ -121,80 +126,126 @@
     (is (=
          (css-rule ".foo" {:border [[:1px :solid :red]]})
          ".foo {\n  border: 1px solid red;\n}")))
-
+  
   (testing "CSS shorthand, vector notation with css-var"
     (is (=
          (css-rule ".foo" {:border [[:1px :solid :$border-color]]})
          ".foo {\n  border: 1px solid var(--border-color);\n}")))
-
+  
+  (testing "cssfn, calc"
+    (is (=
+         (css-rule ".foo" {:height '(calc (* 2 :3px))})
+         ".foo {\n  height: calc(2 * 3px);\n}")))
+  
+  (testing "cssfn, light-dark"
+    (is (=
+         (css-rule ".foo" {:color '(light-dark :black :white)})
+         ".foo {\n  color: light-dark(black, white);\n}")))
+  
+  (testing "cssfn, calc, with nested max"
+    (is (=
+         (css-rule ".foo" {:height '(calc (* 2 (max :3px :$other-val)))})
+         ".foo {\n  height: calc(2 * max(3px, var(--other-val)));\n}")))
+  
+  (testing "cssfn, linear-gradient"
+    (is (=
+         (css-rule ".foo" {:bgc '(linear-gradient "to bottom" "#0000 50%" [:$classic-trim-color :80%])})
+         ".foo {\n  background-color: linear-gradient(to bottom, #0000 50%, var(--classic-trim-color) 80%);\n}")))
+  
   (testing "CSS shorthand, multiple layers"
+    (is (=
+         (css-rule ".foo" {:box-shadow [[0 0 :10px :2px :blue]
+                                        [0 0 :10px :12px :blue]]})
+         ".foo {\n  box-shadow: 0 0 10px 2px blue, 0 0 10px 12px blue;\n}")))
+  
+  (testing "CSS shorthand, multiple layers, with nested calc"
     (is (=
          (css-rule ".foo" {:box-shadow [[0 0 :10px '(max :8px (calc (* 2 :3px))) :blue]
                                         [0 0 :10px :12px :blue]]})
          ".foo {\n  box-shadow: 0 0 10px max(8px, calc(2 * 3px)) blue, 0 0 10px 12px blue;\n}")))
-
+  
   (testing "CSS alternations, vector notation with css-var"
     (is (=
          (css-rule ".foo" {:font-family ["Arial" "Helvetica" :$fallback-font-stack]})
          ".foo {\n  font-family: Arial, Helvetica, var(--fallback-font-stack);\n}")))
-
+  
   (testing "padding"
     (is (=
          (css-rule ".foo" {:p :10px})
          ".foo {\n  padding: 10px;\n}")))
-
+  
   (testing "nested p"
     (is (=
          (css-rule ".foo" {:&p {:color :red}})
          ".foo {\n  &p {\n    color: red;\n  }\n}")))
+  
+  (testing "pseudo"
+    (is (=
+         (css-rule ".foo" {"&:not(.bizbang)" {:color :purple}})
+         ".foo {\n  &:not(.bizbang) {\n    color: purple;\n  }\n}")))
+  
+  (testing "pseudo, nested"
+    (is (=
+         (css-rule ".foo" {"&:not(.bizbang)" {:color :red
+                                              :&.foo {:color :purple}
+                                              :&.bar {:color :yellow}}})
+         ".foo {\n  &:not(.bizbang) {\n    color: red;\n    &.bar {\n      color: yellow;\n    }\n    &.foo {\n      color: purple;\n    }\n  }\n}")))
 
+  (testing "pseudo, complex"
+    (is (=
+         (css-rule ".foo" {"&:not(.bizbang) > li:hover" {:&.foo {:color :purple}
+                                                         :&.bar {:color :yellow}}})
+         ".foo {\n  &:not(.bizbang) > li:hover {\n    &.bar {\n      color: yellow;\n    }\n    &.foo {\n      color: purple;\n    }\n  }\n}")))
+
+  (testing "ancestor"
+    (is (=
+         (css-rule ".foo" {"&.ancestor-class &" {:color :purple}})
+         ".foo {\n  &.ancestor-class & {\n    color: purple;\n  }\n}")))
+  
+  (testing "media-queries, features"
+    (is (=
+         (css-rule ".foo" {"@supports(color: color-mix(in oklch, red, red))" {:color :blue}})
+         ".foo {\n  @supports(color: color-mix(in oklch, red, red)) {\n    color: blue;\n  }\n}")))
+  
   (testing "media-queries, breakpoints"
     (is (=
          (css-rule ".foo" {:media/xl {:color :orange} 
                            :media/sm {:color :blue}})
          ".foo {\n  @media(min-width: 640px) {\n    color: blue;\n  }\n  @media(min-width: 1280px) {\n    color: orange;\n  }\n}")))
-  )
+  
+  (testing "media-queries, feature support, lvfha, reordering"
+    (is (=
+         (css-rule ".foo" {:media/xl                                         {:color :orange} 
+                           :media/sm                                         {:color :blue}
+                           "@supports(color: color-mix(in oklch, red, red))" {:color :blue}
+                           :&:active                                         
+                           {:color :maroon}
+                           :&:hover                                          
+                           {:color :gold}
+                           :&:visited                                        
+                           {:color :silver}
+                           :&:link                                           
+                           {:color :silver}
+                           :&:focus                                          
+                           {:color :silver}})
+         ".foo {\n  &:link {\n    color: silver;\n  }\n  &:visited {\n    color: silver;\n  }\n  &:focus {\n    color: silver;\n  }\n  &:hover {\n    color: gold;\n  }\n  &:active {\n    color: maroon;\n  }\n  @media(min-width: 640px) {\n    color: blue;\n  }\n  @media(min-width: 1280px) {\n    color: orange;\n  }\n  @supports(color: color-mix(in oklch, red, red)) {\n    color: blue;\n  }\n}")))
 
+  (testing "keyframes"
+    (is (=
+         (css-rule
+          "@keyframes yspinner"
+          [:0% {:transform "rotateY(0deg)"}]
+          [:100% {:transform "rotateY(360deg)"}])
+         "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
-;; Fix the printing from printcss
+#_(css-rule
+ "@keyframes yspinner"
+ [:0% {:transform "rotateY(0deg)"}]
+ #_[:100% {:transform "rotateY(360deg)"}])
 
-#_(def myccc
-  (css-rule ".bang"
-            {
-             ;;  :w           :$foo
-             ;;  :h           '(calc (+ 2 3))
-             ;;  :border      [[:1px :solid :$border-color]]
-             ;;  :border           :1px:solid:$border-color
-             ;;  :box-shadow  [[0 0 :10px '(max :8px (calc (* 2 :3px))) :blue]
-             ;;                [0 0 :10px :12px :blue]]
-             ;;  :font-family ["Arial" "Helvetica" :$fallback-font-stack]
-             ;;  :background-color :blue
-             ;;  "p"          {:color :red} #_{:&li {:&.bone      {:color :orange}
-             ;;                      :&.foo:hover {:color :black}}}
-             
-             ;; TODO figure out how to correct this in hydrate 
-             ;;  :c                                                '(light-dark :orange :pink)
-             
-             ;;  :hover     {:color :gold}
-             ;;  :bgc                                              '(linear-gradient "to bottom" "#0000 50%" [:$classic-trim-color :80%])
-             ;; :media/xl                                         {:color :orange}
-             ;; :media/sm                                         {:color :orange
-             ;;                                                    }
-            ;;  "@supports(color: color-mix(in oklch, red, red))" {:color :blue}
-             ;; "@media min-width(680px)" {:color :orange}
-             ;;  :ff                                               :FiraCodeRegular|Consolas|monospace
-             ;;  "&:not(.bizbang)"                                 {:color :purple}
-            ;;  :&:active                                         {:color :maroon}
-            ;;  :&:hover                                          {:color :gold}
-            ;;  :&:visited                                        {:color :silver}
-            ;;  :&:link                                           {:color :silver}
-            ;;  :&:focus                                          {:color :silver}
-             :&p                                               {:&:active  {:color :maroon}
-                                                                :&:hover   {:color :gold}
-                                                                ;; :&:visited {:color :silver}
-                                                                ;; :&:link    {:color :silver}
-                                                                ;; :&:focus   {:color :silver}
-                                                                }
-             }))
+#_(? (s/explain ::specs/keyframe
+              [:0% {:transform "rotateY(0deg)"}]))
+
 
 #_(printcss myccc)
+

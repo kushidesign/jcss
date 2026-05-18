@@ -476,15 +476,14 @@
   [coll]
   (let [pre-hydrated  (pre-hydrated coll)
         conformed-map (!? (conformed-map* pre-hydrated))
-        vectorized    (!? (top-level-maps->vecs conformed-map))
         vectorized2   (-> coll
                           vector-of-style-maps
                           top-level-maps->vecs2)]
+
     (!? (keyed [coll
                 conformed-map 
-                top-level-maps->vecs  
-                vectorized
                 vectorized2]))              
+
     {:conformed-map conformed-map
      :vectorized    vectorized2}))
 
@@ -744,7 +743,6 @@
 ;; -----------------------------------------------------------------------------
 
 
-
 (defn double-nested-rule [nm blocks]
   (str nm
        " {\n"
@@ -766,7 +764,6 @@
         (->> (str/split sel #" ")
              first
              (contains? defs/at-rules)))))
-
 
 
 (defn css-rule* [sel args &form &env]
@@ -793,10 +790,10 @@
                            (str sel 
                                 " "
                                 (nested-css-block args
-                                                                  &form
-                                                                  &env
-                                                                  fname
-                                                                  sel)))]
+                                                  &form
+                                                  &env
+                                                  fname
+                                                  sel)))]
                (cond
                  ;; @ keyframes ---------------------------
                  (str/starts-with? sel "@keyframes")
@@ -845,10 +842,10 @@
                (let [sel (if (map? sel) (:selector sel) sel)]
                  
                  (when-let [css-str (nested-css-block args
-                                                                      &form
-                                                                      &env
-                                                                      fname
-                                                                      sel)]
+                                                      &form
+                                                      &env
+                                                      fname
+                                                      sel)]
                    (str sel " " css-str)))))))
        (catch Throwable e
          (fireworks.messaging/caught-exception
@@ -873,9 +870,6 @@
   (printcss (css-rule* sel args &form &env)))
 
 
-
-;; fix printcss DONE
-
 ;; Finish test suite
 
 ;; Fix css-prop-stack & trim specs file 
@@ -886,7 +880,7 @@
 
 ;; Malli-explain with sx2? Same?
 
-
+;; Stopping point
 
 ;; API:
 
@@ -898,8 +892,8 @@
 
 ;; test failing cases with s/valid?
 
-
-
 ;; Project
 ;; kushi.css 
 ;; kushi just includes all
+
+

@@ -363,15 +363,25 @@
 (s/def ::breakpoint
   #(re-find #"^:?media/[a-zA-Z0-9-_\.\?\+\*]+$" (str %)))
 
+;; This is a "nesting" property - always takes a map.
+;; e.g. "&p", "&li>p:hover" "@supports..."
 (s/def ::css-prop-stack
   (s/and ::s|kw
+         
+         ;; If keyword, can be a kushi-specific breakpoint syntax `:media/sm`
+         ;; Otherwise, can't be namespaced
          #(if (s/valid? ::breakpoint %)
             true
             (not (s/valid? ::namespaced-kw %)))
-         #(and (str/starts-with? (name %) "&")
+
+         ;; make sure it starts with a "&" or "@" 
+         #(and (or (str/starts-with? (name %) "&")
+                   (str/starts-with? (name %) "@"))
                (re-find css-prop-stack-re (name %)))
-         #(not (s/valid? ::bare-pseudo-class %))
-         ))
+
+         ;; make sure not a bare pseudo-class
+         #(not (s/valid? ::bare-pseudo-class %))))
+
 
 (s/def ::at-rule
   (s/and ::s|kw
@@ -412,7 +422,7 @@
         :keyframe-percentage ::keyframe-percentage))
 
 (s/def ::keyframe
-  (s/tuple ::keyframe-name ::style-map))
+  (s/tuple ::keyframe-name ::style-map2))
 
 
 
@@ -470,31 +480,32 @@
 
 ;; ## Specs for style-maps -----------------------------------------------------
 
-(s/def ::style-map-value
-  #(or (s/valid? ::css-value %)
-       (s/valid? ::style-map %)))
+;; (s/def ::style-map-value
+;;   #(or (s/valid? ::css-value %)
+;;        (s/valid? ::style-map2 %)))
 
 
 ;; TODO this needs to be changed so that it can differentiate between:
 ;; {:&p {:color :blue}}
 ;; {:p :10px}
 
-(s/def ::style-map
-  (s/map-of ::css-prop-stack ::style-map-value))
+;; (s/def ::style-map
+;;   (s/map-of ::css-prop-stack ::style-map-value))
 
-;; #(not (re-find #"^[^:]:" %))
 (s/def ::css-prop-stack+style-map
-  (s/and (s/tuple ::css-prop-stack ::style-map2)
-         #(let [prop       (->> % first name)
-                has-colon? (re-find #":" prop)]
-            (if has-colon?
-              (if (str/starts-with? prop "&") true false)
-              true))))
+  (s/tuple ::css-prop-stack ::style-map2))
+
+(s/def ::css-prop+css-value
+  (s/tuple ::css-prop-standard-potential ::css-value))
+
+(s/def ::breakpoint+style-map
+  (s/tuple ::breakpoint ::style-map2))
 
 (s/def ::style-map2-entry
-  (s/or :css-prop-stack              ::css-prop-stack+style-map
-        :css-prop-standard-potential (s/tuple ::css-prop-standard-potential ::css-value)
-        :breakpoint+style-map        (s/tuple ::breakpoint ::style-map2)))
+  (s/or 
+   :css-prop-standard-potential ::css-prop+css-value
+   :css-prop-stack              ::css-prop-stack+style-map
+   :breakpoint+style-map        ::breakpoint+style-map))
 
 
 (s/def ::style-map2
@@ -524,6 +535,8 @@
                          (->> %
                               first
                               (re-find #"^&:(?:link|visited|focus|hover|active)")))
+         :nested   #(and (tuple? %)
+                         (->> % first (re-find #"^&")))
          :other    vector?)))
 
 

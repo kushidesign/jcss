@@ -342,6 +342,16 @@
                        (get defs/lvfha-pseudos-order-strs))
                  coll)))
 
+(defn- sorted-other [coll]
+  (into []
+        (sort-by #(->> % first)
+                 coll)))
+
+(defn- sorted-nested [coll]
+  (into []
+        (sort-by #(->> % first)
+                 coll)))
+
 (defn- sorted-mqs [coll]
   (sort-by (fn [[k]]
              (first 
@@ -352,20 +362,28 @@
 (defn- with-ordered-bits [x]
   (or (and (vec-of-vecs? x)
            (more-than-one? x)
-           (let [coll (s/conform ::specs/vectorized-style-map-with-reorderables x)
-                 {:keys [other supports lvfha media]}
+           (let [coll
+                 (s/conform ::specs/vectorized-style-map-with-reorderables x)
+
+                 {:keys [other nested supports lvfha media]}
                  (reduce (fn [m [k x]]
                            (assoc m k (-> m k (conj x))))
                          {:other    []
+                          :nested   []
                           :supports []
                           :lvfha    []
                           :media    []}
-                         coll)]
-             (into []
-                   (concat other
-                           (some-> lvfha seq sorted-lvfha)
-                           (some-> media seq sorted-mqs)
-                           supports))))
+                         coll)
+
+                 ret 
+                 (into []
+                       (concat (some-> other seq sorted-other)
+                               (some-> nested seq sorted-nested)
+                               (some-> lvfha seq sorted-lvfha)
+                               (some-> media seq sorted-mqs)
+                               supports))]
+             (!? x)
+             (!? ret)))
       x))
 
 (defn hydrated-stacks [flattened-to-vecs]
