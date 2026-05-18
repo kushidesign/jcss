@@ -920,7 +920,7 @@
 
 ;; test validation logic with `_` in `[data=\"foo_bar\"]`
 ;; `convert-symbols-to-css-vars` config option?  maybe not?
-
+;; example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
 
 ;; Analyzer
 ;; Get "graph" and store as state, incorporate with watcher, so only changed
