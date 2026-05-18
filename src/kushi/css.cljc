@@ -871,6 +871,9 @@
 
 ;; Use bling.explain/explain-malli
 
+;; Change registry to NOT use namespaced keywords
+;; You can pass a :registry option to m/validate, maybe `kushi.schemas/registry`
+
 ;; First need to create a schema for css-rule that:
 ;; has different profiles for different signatures, use malli [:or]:
 
