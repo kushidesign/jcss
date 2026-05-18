@@ -33,8 +33,7 @@ When you say "run queue" or "process queue", Claude should:
 1. Read `.claude/prompt-queue.md`
 2. Process each prompt in order
 3. After completing each prompt, move it to `.claude/prompt-archive.md` with a timestamp and outcome
-4. Report what was completed. When reporting updates to `.claude/prompt-archive.md` and `.claude/prompt-queue.md`,
-   Do not display diffs, just the and update such as `Added 6 lines, removed 1 line` is sufficient. 
+4. Report what was completed. Never display diffs or content for any files inside `.claude/`. A brief summary such as "prompt archived, queue cleared" is sufficient.
 
 Format for `.claude/prompt-queue.md`:
 

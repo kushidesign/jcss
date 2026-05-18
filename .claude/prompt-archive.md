@@ -1,3 +1,9 @@
+### Port specs to Malli schemas
+#### 2026-05-17
+- **Prompt**: Create `kushi.css.schemas` as a Malli port of `kushi.css.specs`. Copy regex defs and helper fns; translate all `s/def` specs to Malli schemas; no changes to other namespaces.
+- **Outcome**: Created `src/kushi/css/schemas.cljc`. All regex defs/helpers copied verbatim. Malli registry uses keyword refs for cross-schema references (resolved lazily). Recursive schemas (`::style-map2` ↔ `::style-map2-entry`) work via `:fn` lambdas closing over the `registry` var. Added `valid?`, `explain`, and `conformed-args` helpers. `malli` was already in main deps.
+- **Files**: `src/kushi/css/schemas.cljc` (new)
+
 ### 2026-05-17 snapshot Extracted to test-gen Namespace
 - **Prompt**: Move `snapshot` fn into new `test/test_gen.cljc` namespace. Add `snapshot-runner` that takes a fully-qualified fn sym and a namespace sym, uses rewrite-clj to find all `^:snapshot` deftests, runs `snapshot`, and rewrites the file in place. Add a bb task.
 - **Outcome**: Created `test/test_gen.cljc` with `snapshot` (enhanced: matches by `name` not `=`, qualifies the call before `eval`) and `snapshot-runner` (rewrite-clj depth-first walk, surgically replaces only result nodes, preserving formatting). Removed `snapshot` and `clojure.walk` require from `core_test.cljc`. Created `script/snapshot.bb`. Added `snapshot` recipe to `justfile`. Added `:snapshot` alias to `deps.edn` with `rewrite-clj/rewrite-clj 1.1.47`.
