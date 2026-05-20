@@ -1,22 +1,130 @@
 Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support of this work during the 2024 Q3 funding cycle.
 
-# kushi.css
+# JCSS
 
-`kushi.css` provides an idiomatic syntax for writing CSS in Clojure dialects.
+`JCSS` provides an idiomatic syntax for writing CSS in Clojure dialects.
 
-- Define your css with a standard Clojure map
-- Produces standardized, idiomatic, nested `CSS`
-- Optional syntax lowering via `LightningCSS`
-- Prefix notation for `calc`
+It is a general purpose library with a focus on simplicity, flexibility, and performance.
+
+<br>
+
+### Key features:
+- Define styles with Clojure hashmap syntax 
+- Produces standardized, idiomatic, nested CSS
+- Simplified syntax for CSS vars
+- List notation for CSS functions
+- Prefix notation for `calc` CSS function
 - Keyframe animations
 - Font-face declarations
-- Google Fonts and Google Symbols loading helpers
+- Loading helpers for web fonts and icons
 - Stylesheet injection helpers
+- Optional syntax lowering via `LightningCSS`
 
+<br>
+
+### Supported Dialects
+The following dialects all pass `jcss-test-suite`:
+- Clojure (JVM)
+- Clojure (CLR)
+- ClojureScript (JS)
+- Babashka
+- Squint (JS)
+- Piglet (JS)
+- Joker (Go)
+- Gloat (Go)
+- let-go (Go)
+- Jank (C++)
+
+<br>
+
+### Quick tour
+```clojure
+(require '[jcss.api :refer [css]])
+
+(css ".foo"
+     {:color :red})
+
+;; No special DSL for selector, just use a string
+(css ".foo, .bar, .baz, not([data-foo=\"bat\"])"
+     {:color :purple})
+
+;; Nesting
+(css ".foo"
+     {:color   :red
+      :&p      {:color :green}
+      :&:hover {:color :blue}}
+             
+
+;; CSS vars with optional fallbacks
+(css ".foo" 
+     {:width  :$my-width
+      :height :$my-height||10px})
+
+
+;; CSS functions
+(css ".foo" 
+     {:color            '(light-dark(black, white));
+      :background-color '(light-dark(white, black));
+      :width            '(calc (* 2 (max :5px :$my-width))))
+
+
+;; Predefined media queries via global config
+(css ".foo" 
+     {:font-size :18px
+      :media/sm  :22px)
+
+
+;; Custom media queries 
+(css ".foo" 
+     {:font-size :18px
+      "@media screen and (min-width: 768px) and (max-width: 1280px) and (orientation: landscape)" {:font-size :24px})
+
+
+;; Custom @rules, such as @supports, to supply fallbacks based on feature queries 
+(css ".foo" 
+     {:color                                       {:color '(rgb 234 155 90)}      
+      "@supports (color: color(display-p3 0 0 0))" {:color '(display-p3 1 0 0)}})
+      
+
+;; CSS value lists
+(css .foo 
+     {:font-family ["FiraCodeRegular" "Consolas" :monospace]})
+
+
+;; CSS shorthand properties
+(css ".foo" 
+     {:border [[:1px :solid :black]]})
+
+
+;; Strings are ok too (sometimes required)
+(css ".foo" 
+     {"&p:not(.bar)" {"border" "1px solid black"}})
+
+
+;; Optional terse syntax for common properties
+(css ".foo"
+     {:ai :c        ; align-items: center
+      :jc :fe       ; justify-content: flex-end
+      :ai :e        ; align-items: end
+      :ta :r        ; text-align: right
+      :c  :red      ; color: red
+      :fs :18px     ; font-size: 18px
+      :ff :serif    ; font-family: serif
+      }
+
+
+;; Keyframe animations
+(css "@keyframes yspinner"
+     [:0% {:transform "rotateY(0deg)"}]
+     [:100% {:transform "rotateY(360deg)"}])
+```
+
+<br>
 
 ## Table of Contents
 
-- [Usage](#usage)<br>
+- [Setup](#setup)<br>
+- [Basic usage](#basic-usage)<br>
 - [CSS vars](#using-css-custom-properties-(aka-css-variables))<br>
 - [Nesting syntax](#nesting-syntax)<br>
 - [Media queries and breakpoints](#media-queries-and-breakpoints)<br>
@@ -24,17 +132,53 @@ Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojuris
 - [Defining CSS at-rules](#defining-css-at-rules)<br>
 - [Injecting stylesheets](#injecting-stylesheets)<br>
 
+
 <br>
 
-## Usage
+## Setup
 
-`kushi.css.core/css` takes a selector and hashmap, and returns a serialized
+Add as a dependency to your project:
+
+
+deps:
+```Clojure
+kushi.design/jcss {:mvn/version "0.1.0"}
+```
+
+lein:
+```Clojure
+[kushi.design/jcss "0.1.0"]
+```
+
+<br>
+
+Require:
+
+```Clojure
+(require '[jcss.api :refer [css]])
+```
+
+<br>
+
+Or, import into your namespace:
+
+```Clojure
+(ns myns.core
+  (:require
+    [jcss.api :refer [css]]))
+```
+
+<br>
+
+## Basic Usage
+
+`jcss.api/css` takes a selector and hashmap, and returns a serialized
 css ruleset:
 
 ```Clojure
 (ns myns.core
   (:require
-   [kushi.css.core :refer [css]]))
+   [jcss.api :refer [css]]))
 
 (css .foo
      {:color      :red
@@ -70,8 +214,8 @@ For the most commonly used props and values, a shorthand syntax is available
 <br>
 
 
-### Using css custom properties (aka css variables)
-In the tradition of Sass and Less, Kushi uses a leading `$` syntax for css
+## Using css custom properties (aka css variables)
+In the tradition of Sass and Less, JCSS uses a leading `$` syntax for css
 custom properties
 
 The example below uses `:$red-500`, which will set the `color` property to
@@ -83,8 +227,8 @@ that is predefined within a design token system.
 ```
 <br>
 
-### Nesting syntax
-Kushi supports standard CSS nesting:
+## Nesting syntax
+JCSS supports standard CSS nesting:
 
 ```Clojure
 (css .foo 
@@ -146,19 +290,6 @@ If you want to use keywords with the above example, you can use underscores
      :&span      {:color :black}
      :&_span     {:color :red})
 ```
-Produces:
-```css
-.foo {
-  color: silver;
-  &span {
-    color: black;
-  }
-  & span {
-    color: red;
-  }
-}
-;; <p class="foo">black text <span>red text</span></div> 
-```
 
 You can nest as deep as you want:
 ```Clojure
@@ -166,9 +297,9 @@ You can nest as deep as you want:
      {:&>p {:&:hover {:c   :blue
                       :td  :underline
                       :bgc :yellow
-                      :&_a  {:c   :purple
-                              :td  :none
-                              :bgc :pink}}})
+                      :&_a {:c   :purple
+                            :td  :none
+                            :bgc :pink}}})
 ```
 
 The above example produces the following css:
@@ -197,9 +328,9 @@ The above example produces the following css:
 
 
 
-### Media queries and beakpoints 
+## Media queries and beakpoints 
 
-`kushi.css` supports a special syntax for breakpoints:
+`JCSS` supports a special syntax for predefined breakpoints:
 
 ```Clojure
 (css .foo
@@ -214,16 +345,17 @@ Produces
     font-size: 22px;
   }
 }
+```
 
 
-The `:media/md` corresponds to a key in `kushi.css.core/media`, a global config
-for active breakpoints. kushi.css ships with the following, industry-standard, mobile-first breakpoint scale:
+The `:media/md` corresponds to a key in `jcss.api/media`, a global config
+for active breakpoints. JCSS ships with the following, industry-standard, mobile-first breakpoint scale:
 ```Clojure
 [:xsm {:min-width :480px}
- :sm {:min-width :640px}
- :md {:min-width :768px}
- :lg {:min-width :1024px}
- :xl {:min-width :1280px}
+ :sm  {:min-width :640px}
+ :md  {:min-width :768px}
+ :lg  {:min-width :1024px}
+ :xl  {:min-width :1280px}
  :xxl {:min-width :1536px}]
 ```
 
@@ -235,7 +367,7 @@ Note that in the case of desktop-first (`max-width`), the order is reversed
 ```Clojure
 (ns myns.core
   (:require
-   [kushi.css.core :refer [reset-breakpoints!]]))
+   [jcss.api :refer [reset-breakpoints!]]))
 
 (reset-breakpoints! 
  [:desktop {:max-width :1280px}
@@ -255,7 +387,7 @@ Usage of an explicit string for a custom breakpoint
 
 <br>
 
-### Light and Dark mode 
+## Light and Dark mode 
 
 ```Clojure
 (css .foo 
@@ -271,8 +403,12 @@ Produces:
    background-color: light-dark(white, black);
 }
 ```
-The above example assumes that you have the following setup in a global stylesheet, and that you have `[data-theme="light"]` or `[data-theme="dark"]` on an ancestor element, such
-as the `<body>`:
+Suggested setup to use the above example:
+
+Make sure you have `[data-theme="light"]` or `[data-theme="dark"]` on an ancestor element, such
+as the `<body>`.
+
+Then, make sure you have this in your global style sheet:
 ```css
 :root {
   color-scheme: light dark;
@@ -285,16 +421,69 @@ as the `<body>`:
 <br>
 <br>
 
-### CSS Shorthand Properties
+
+## Ordering of CSS properties
+Internally, JCSS reorders CSS properties (sub-ordering is alphabetic):
+1. Standard properties
+2. Nested elements
+3. Nested pseudo elements
+4. Nested pseudo classes
+    1. `:link`
+    2. `:visited`
+    3. `:focus`
+    4. `:hover`
+    5. `:active`
+    6. Any other pseudo elements 
+5. Nested pre-defined media queries (sorted based on `jcss.api/media` breakpoint scale)
+6. Nested media queries
+8. Nested @supports, for supply overrides based on detected feature support
+
+```
+.foo {
+    color: black;
+    padding: 10px
+
+    & div {padding: 10px;}
+    & p {padding: 10px;}
+
+    &:link
+    &:visited
+    &:focus
+    &:hover
+    &:active
+
+    @media screen and (min-width: 768px){
+        color: red;
+    }
+
+    @supports (color: color(display-p3 0 0 0)) {
+        color: color(display-p3 1 0 0);
+    }
+}
+```
+
+If, for some reason, you want to disable this ordering, just pass an array map to `css`:
+```clojure
+(css ".foo"
+     (array-map
+      :&p {:color :red}
+      "@media screen and (min-width: 768px)" {:color :red}
+      :color :black
+      :padding :10px))
+```
+
+<br>
+<br>
+
+## CSS Shorthand Properties
 [CSS shorthand properties](https://developer.mozilla.org/en-US/docs/Web/CSS/Shorthand_properties)
 are a fundamental feature of CSS. They are properties that let you set the
-values of multiple other CSS properties simultaneously. With kushi.css, you can
+values of multiple other CSS properties simultaneously. With JCSS, you can
 write them like this:
 
+<!-- ;; with tokenized keyword
+(css .foo {:border 1px:solid:black}) -->
 ```Clojure
-;; with tokenized keyword
-(css .foo {:border 1px:solid:black})
-
 ;; with a nested vector (similar to garden-css)
 (css {:b [[:1px] [:solid] [:black]]})
 
@@ -310,9 +499,9 @@ border: 1px solid black;
 <br>
 <br>
 
-### CSS Value Lists
+## CSS Value Lists
 In css, sometimes multiple values are seperated by commas to indicate they are
-ordered, or that there are ordered alternatives. With kushi.css, you can write
+ordered, or that there are ordered alternatives. With JCSS, you can write
 them like this (similar to `garden-css`):
 ```Clojure
 (css .foo {:font-family ["FiraCodeRegular" "Consolas" :monospace]})
@@ -442,20 +631,24 @@ See the complete list of supported enum values
 ## Defining CSS at-rules
 [at-rules](https://developer.mozilla.org/en-US/docs/Web/CSS/At-rule) are CSS 
 statements that instruct CSS how to behave. You can define any at-rule with 
- `kushi.css.core/css` by supplying a selector that starts with `@` character.
+ `jcss.api/css` by supplying a selector that starts with `@` character.
 
-Note - Although you can create global `@media` rules like this, `@media` rules
-are typically defined within a rule using `css`. 
+```clojure
+(css ".foo" 
+     {:color                                       {:color '(rgb 234 155 90)}      
+      "@supports (color: color(display-p3 0 0 0))" {:color '(display-p3 1 0 0)}})
+```
 
 <br>
+<br>
 
-### @keyframes animations
+## @keyframe animations
 
 Use `css` with the keyword such as `"@keyframes my-animation-name"`
 to define CSS `@keyframes` animation. If you supply an `@keyframes` selector, the
-remainder of the arguments must be 2 element vectors consisting of a keyword or
-string at index 0, followed by a stylemap at index 1. The keyword or string at
-index 0 must be one of `#{:from "from" :to "to"}`, or a percentage from 0 - 100,
+remainder of the arguments must be 2-element vectors consisting of a keyword or
+string at index `0`, followed by a stylemap at index `1`. The keyword or string at
+index `0` must be one of `#{:from "from" :to "to"}`, or a percentage from `0 - 100`,
 expressed as a keyword or string, e.g. `:50%` or `"50%"`.
 ```Clojure
 ;; This will twirl something on its y-axis
@@ -484,10 +677,10 @@ expressed as a keyword or string, e.g. `:50%` or `"50%"`.
 ```
 
 <br>
-
+<br>
 
 ## Injecting Stylesheets
-`kushi.css.inject/inject-stylesheet!` will inject a stylesheet, or a third-party
+`jcss.inject/inject-stylesheet!` will inject a stylesheet, or a third-party
 style library into the head of your `index.html`. This is more of an edge case, as you would typically
 just do this with a `<link>` in your `index.html`. However, if your project uses a
 clj file to generate the contents of your `<head>` at build time, it may be
@@ -497,12 +690,16 @@ clj file to generate the contents of your `<head>` at build time, it may be
 ```Clojure
 (ns myapp.core
   (:require
-   [kushi.css.inject :refer [inject-stylesheet!]]))
+   [jcss.inject :refer [inject-stylesheet!]]))
 
 (inject-stylesheet! {:rel "stylesheet"
                      :href "css/my-global-styles.css"})
 ```
-### Loading Google Fonts
+
+<br>
+<br>
+
+## Loading Web Fonts
 A more common use case for injecting a stylesheet would the loading of webfonts
 via stylesheets, ala Google Fonts, or another similar webfonts service.
 
@@ -514,7 +711,7 @@ Fonts.
 ```Clojure
 (ns myapp.core
   (:require
-   [kushi.css.inject :refer [add-google-fonts!]]))
+   [jcss.inject :refer [add-google-fonts!]]))
 
 (add-google-fonts! {:family "Playfair Display"
                     :styles {:normal [400 700]
@@ -546,7 +743,7 @@ performance):
 ```Clojure
 (ns myapp.core
   (:require
-   [kushi.css.inject :refer [add-google-fonts!]]))
+   [jcss.inject :refer [add-google-fonts!]]))
 
 (add-google-fonts! {:family "Playfair Display"
                     :styles {:normal [400 700] :italic [400 700]}}

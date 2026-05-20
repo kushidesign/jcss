@@ -397,12 +397,6 @@
 ;; Flattening / Vectorizing
 ;; -----------------------------------------------------------------------------
 
-
-
-(defn- map->vec [v]
-  (if (map? v) (into [] v) v))
-
-
 (defn- conformed-map* 
   "Expects a vector of vectors, the output of `(schemas/conformed-args args)`"
   [coll]
@@ -414,24 +408,6 @@
           {}
           coll))
 
-
-(defn top-level-maps->vecs
-  [conformed-map]
-  (some->> conformed-map
-           :style-map
-           (map #(into [] %))
-           (apply concat)
-           (apply conj [])
-           (postwalk map->vec)))
-
-(defn top-level-maps->vecs2
-  [vc]
-  (some->> vc
-           (map #(into [] %))
-           (apply concat)
-           (apply conj [])
-           (postwalk map->vec)))
-
 (defn- pre-hydrated
   "This is for dealing with values that might be:
    - css vars like `$foo||10px`
@@ -439,14 +415,24 @@
    - vectors (css comma separated values like `Arial, Helvetica, sans-serif`)
    - vectors of vectors (layered box-shadows)
    
-   They need to be handled in the order below"
+   Each of the above needs to be handled in the order of the ->> macro."
   [coll]
   (->> coll
-       (postwalk hydrated/hydrated-css-var2)
+       (postwalk hydrated/hydrated-css-var2) ;; Could this one be done at later stage?
        (prewalk hydrated/dequote-cssfn)
-       (postwalk hydrated/hydrated-cssfn)
+       (postwalk hydrated/hydrated-cssfn) 
        (postwalk hydrated/hydrate-vectors-containing-css-value-vectors)
        (postwalk hydrated/hydrate-layered-values)))
+
+(defn- hydrate-css-prop+val [x]
+  (if (map-entry? x)
+    (let [[prop val] x
+          hp         (hydrated/hydrated-prop2 prop)
+          val        (if (map? val)
+                       val
+                       (hydrated/hydrated-val hp val))]
+      [hp val])
+    x))
 
 (defn vector-of-style-maps [coll]
   (reduce 
@@ -456,17 +442,30 @@
                 (apply hash-map)
                 :style-map
                 pre-hydrated
-                (postwalk (fn [x] 
-                            (if (!? x (map-entry? x))
+                (postwalk hydrate-css-prop+val
+                 #_(fn [x] 
+                            (if (map-entry? x)
                               (let [[prop val] x
                                     hp         (hydrated/hydrated-prop2 prop)
                                     val        (if (map? val)
                                                  val
                                                  (hydrated/hydrated-val hp val))]
                                 [hp val])
-                              x))))))
+                              x))
+                 ))))
    []
    coll))
+
+(defn- map->vec [v]
+  (if (map? v) (into [] v) v))
+
+(defn top-level-maps->vecs
+  [vc]
+  (some->> vc
+           (map #(into [] %))
+           (apply concat)
+           (apply conj [])
+           (postwalk map->vec)))
 
 (defn vectorized*
   [coll]
@@ -474,7 +473,7 @@
         conformed-map (!? (conformed-map* pre-hydrated))
         vectorized2   (-> coll
                           vector-of-style-maps
-                          top-level-maps->vecs2)]
+                          top-level-maps->vecs)]
 
     (!? (keyed [coll
                 conformed-map 
@@ -869,6 +868,15 @@
   (printcss (css-rule* sel args &form &env)))
 
 
+;; TODO
+
+
+;; Test validation logic with `_` in `[data=\"foo_bar\"]`
+;; `convert-symbols-to-css-vars` config option?  maybe not?  Only relevant in use-case world, or if so, use separate fn css-data.
+;; Return AST from lightning?
+;; Example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
+;; Leading config map? {:format false :output :data}
+
 
 ;; Use bling.explain/explain-malli
 
@@ -877,6 +885,10 @@
 
 ;; First need to create a schema for css-rule that:
 ;; has different profiles for different signatures, use malli [:or]:
+
+;; detect leading options map
+
+;; detect just map (css block)
 
 ;; @charset
 ;; @keyframes
@@ -892,8 +904,29 @@
 ;; - How to put custom error message in that schema (args profile) branch
 
 
+;; Create separate project for multiplatform testing thing, run as some kind of task?
 
-;; Stopping point
+
+;; Create separate project for - `csslit`? `cssformat`? With a nice project page. 
+
+
+;; Refactor warnings.
+;; Refactor util namespace, don't need alot of that stuff.
+;; Refactor hydrate and remove extras
+;; Fold defs, cssfn, media, and hydrated into main api namespace. Maybe util?
+;; Remove specs.cljc.
+;; Lift remainder out of css so just jcss.api, jcss.schemas, jcss.terse, maybe jcss.util
+
+
+;; Do some perf tests vs garden.
+;; Identify places for performance gains.
+
+
+;; Make workflow thing that watches project, scans project for use of stylesheet
+;; or defcss and writes to specified folder based on metadata in namespace, overriden by config on local call
+;; - Should you do a "bundler?"
+;; - Does this require the analyzer thing to be working?
+
 
 ;; API:
 
@@ -910,28 +943,23 @@
 ;; defcss         (takes sel and & args, returns nil)
 ;; css            (takes sel and & args, returns string)
 ;; css-block    ? (takes & args, returns string)
+
+;; maybe just `css` takes `& args` and analyzes
+;; (css {:format false :output-to "foo.css"} ".bang" {...}) => writes file, returns nil 
+;; (css {:format false} ".bang" {...}) => returns string, full ruleset, no formatting 
+;; (css {:comment "blah blah"} ".bang" {...}) => returns string, full ruleset, with comment 
+;; (css ".bang" {...}) => returns string, full ruleset
+;; (css {...}) => returns string, no selector (just css block)
+;; (css "@keyframes foo" [...] [...]) => returns string, keyframes ruleset
+
 ;; style          (for inline-styles that need a map, returns array map)
 ;; inline-style   (for inline-styles that need a string, returns string)
 
-;; test failing cases with s/valid?
-
-;; Project
-;; kushi.css 
-;;   - functions
-;;   - macros
-;;   - analyzer
-
-;; kushi
-;;   - ui
-;;   - design-tokens
-;;   - playground
-;;   - wizards (tooling)
 
 
-;; test validation logic with `_` in `[data=\"foo_bar\"]`
-;; `convert-symbols-to-css-vars` config option?  maybe not?
-;; example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
-;; Consider adding leading 
+
+
+;; Road map phase two
 
 ;; Analyzer
 ;; Get "graph" and store as state, incorporate with watcher, so only changed
@@ -940,7 +968,11 @@
 
 ;; Maybe just write files, not default to lightning
 
-;; Only 3 or 4 includes 
+
+
+;; Notes on changes to Kushi 
+
+;; Selectively write only 3 or 4 includes:
 
 ;; (1) global file
 ;; - reset + user reset,
@@ -957,3 +989,17 @@
 ;; - local-styling (styles to merge onto components)
 
 ;; (4) overrides (necessary?, try leaving out)
+
+
+;; Project Structure
+;; JCSS 
+;;   - functions
+;;   - macros
+;;   - analyzer
+
+;; kushi
+;;   - ui
+;;   - design-tokens
+;;   - playground
+;;   - wizards (tooling)
+

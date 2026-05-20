@@ -6,19 +6,7 @@
             [lasertag.core]
             [kushi.css.schemas :as schemas]
             [malli.core :as m]
-            [kushi.css.util :refer [maybe
-                                    keyed
-                                    nameable?
-                                    as-str
-                                    kw->cssvar2
-                                    when->
-                                    when->>
-                                    cssval->ks
-                                    printcss]]
             [kushi.css :refer [css-rule ?css-rule css-rule*]]))
-
-(defn validate [& args]
-  (schemas/valid? ::schemas/css-rule-args args))
 
 
 #_(deftest invalid-args
