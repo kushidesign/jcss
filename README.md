@@ -57,21 +57,23 @@ The following dialects all pass `jcss-test-suite`:
 
 ;; CSS vars with optional fallbacks
 (css ".foo" 
-     {:width  :$my-width
-      :height :$my-height||10px})
+     {:--my-width :16px             ;; <- declare a css var
+      :width      :$my-width        ;; <- expands to "var(--my-width)"
+      :height     :$my-height||10px ;; <- expands to "var(--my-width, 10px)"
+      })
 
 
 ;; CSS functions
 (css ".foo" 
-     {:color            '(light-dark(black, white));
-      :background-color '(light-dark(white, black));
+     {:color            '(light-dark black white)
+      :background-color '(light-dark white black)
       :width            '(calc (* 2 (max :5px :$my-width))))
 
 
 ;; Predefined media queries via global config
 (css ".foo" 
      {:font-size :18px
-      :media/sm  :22px)
+      :media/sm  {:font-size :22px})
 
 
 ;; Custom media queries 
@@ -82,13 +84,13 @@ The following dialects all pass `jcss-test-suite`:
 
 ;; Custom @rules, such as @supports, to supply fallbacks based on feature queries 
 (css ".foo" 
-     {:color                                       {:color '(rgb 234 155 90)}      
+     {:color                                       '(rgb 234 155 90)      
       "@supports (color: color(display-p3 0 0 0))" {:color '(display-p3 1 0 0)}})
       
 
 ;; CSS value lists
 (css .foo 
-     {:font-family ["FiraCodeRegular" "Consolas" :monospace]})
+     {:font-family ["FiraCodeRegular" "Consolas" "monospace"]})
 
 
 ;; CSS shorthand properties
