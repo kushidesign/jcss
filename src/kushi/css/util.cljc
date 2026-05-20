@@ -1,16 +1,23 @@
 (ns kushi.css.util
   (:require
-   [kushi.css.shorthand :as shorthand]
-   [fireworks.core :refer [? !? ?> !?>]]
-   [fireworks.pp :refer [pprint]]
-   [bling.explain :refer [explain-malli]]
-   [bling.core :refer [bling]]
-   [bling.hifi :refer [hifi]]
    [clojure.string :as str]
-   [clojure.spec.alpha :as s]
-   [clojure.walk :as walk])
-  #?(:cljs
-     (:require-macros [kushi.css.util :refer [fallback-value]])))
+   [bling.core :refer [bling]]
+   [clojure.spec.alpha :as s]))
+
+;; Maybe these are better
+
+;; (defn ^:public when->
+;;   "If `(pred x)`, returns x, otherwise nil.
+;;    Useful in a `clojure.core/some->` threading form."
+;;   [x pred]
+;;   (when (pred x) x))
+
+;; (defn ^:public when->>
+;;   "If (= (pred x) true), returns x, otherwise nil.
+;;    Useful in a `clojure.core/some->>` threading form."
+;;   [pred x]
+;;   (when (pred x) x))
+
 
 (defn ^:public when->
   "If `(= (pred x) true)`, returns x, otherwise nil.
@@ -41,63 +48,6 @@
 (defn nameable? [x]
   (or (string? x) (keyword? x) (symbol? x)))
 
-(defn stringify [x]
-  (if (nameable? x) (name x) (str x)))
-
-(defn kebab->shorthand [x]
-  (->> (-> x
-           stringify
-           (str/split #"-"))
-       (map #(nth % 0 nil))
-       str/join))
-
-(defn- normalize-blank-lines
-  "Any blank lines with whitespace will be collapsed to an empty string"
-  [s]
-  (->> s
-       str/split-lines
-       (mapv #(if (and (str/blank? %) (some-> % count pos?))
-                ""
-                %))
-       (str/join "\n")))
-
-(defn- ml-str-with-adjusted-indentation [s]
-  (let [re #"\n( +)"
-        s  (normalize-blank-lines s)
-        n  (some->> s
-                    str
-                    (re-seq re)
-                    (group-by #(count (second %)))
-                    keys
-                    (apply min))
-        f  (fn [[a]] (str "\n" (subs a (inc n))))
-        s  (str/replace s re f)]
-    s))
-
-(defn str-ml
-  {:doc "Takes a multi-line string and normalizes the indentation.
-         Useful for multi-line strings that are nested inside data structures,
-         because some editors automatically format these for readability, but
-         the resulting strings have unexpected indentations on lines after the
-         first."
-   :examples '[{:desc "String as map entry value"
-                :forms [[(ml-str "Line one
-                                  Line two
-                                  Line three
-                                    - Line four")
-                         "Line one\nLine two\nLine three\n  - Line four"]]}]}
-  [s]
-  (ml-str-with-adjusted-indentation s))
-
-(defn string-ml? [x]
-  (boolean (and (string? x) (re-find #"\n" x))))
-
-(defn ml-str->vec [s]
-  (-> s
-      str-ml
-      (str/split #"\n")
-      vec))
-
 
 ;; TODO - get this to support ||
 ;; Check out kushi.css.hydrated/hydrated-css-var
@@ -113,15 +63,6 @@
   (if-let [token (extract-cssvar-token s)]
     (css-varize token)
     s))
-
-(defn kw->cssvar  [x]
-  (if-let [token (some-> x
-                         (when-> keyword?)
-                         name
-                         extract-cssvar-token)]
-    (css-varize token)
-    (as-str x)))
-
 
 ;; Supports up to 2 fallbacks
 (defn kw->cssvar2  [x]
@@ -149,125 +90,9 @@
                            (transforms key-type))]
        (into {} (map (juxt transform identity) vars))))))
 
-
-
-
-(defn deep-merge [& maps]
-  (apply merge-with (fn [& args]
-                      (if (every? map? args)
-                        (apply deep-merge args)
-                        (last args)))
-         maps))
-
-(defn kwargs-keys
-  "Expects an even-numbered kwarg-style collection of key/values.
-   Returns a coll of the keys."
-  [kwargs]
-  (keep-indexed (fn [idx x] (when (even? idx) x)) kwargs))
-
-(defn ordered-pairs
-  "Takes a vector of keys, and a map.
-   All values in vector of keys are expected to have a corresponding entry in map.
-   Useful when you want to express an ordered-map as a vector of values (similar to kwargs),
-   subsequently convert it to a map for further processing, then convert it back to an vector
-   of kv tuples with an ordering based on original kwargs vector."
-  [ks m]
-  (into [] (keep (fn [k] (when-let [v (get m k)] [k v])) ks)))
-
-(defn sort-a-with-b
-  "Takes two sequential collections and orders coll a by coll b."
-  [a b]
-  (sort-by
-   (->> (range)
-        (interleave b)
-        (apply hash-map))
-   a))
-
-
-;; Utility fns below are taken from: http://weavejester.github.io/medley/medley.core.html
-
-(defn remove-nth
-  "Returns a lazy sequence of the items in coll, except for the item at the
-  supplied index. Runs in O(n) time. Returns a transducer when no collection is
-  provided."
-  {:added "1.2.0"}
-  ([index]
-   (fn [rf]
-     (let [idx (volatile! (inc index))]
-       (fn
-         ([] (rf))
-         ([result] (rf result))
-         ([result x]
-          (if (zero? (vswap! idx dec))
-            result
-            (rf result x)))))))
-  ([index coll]
-   (lazy-seq
-    (if (zero? index)
-      (rest coll)
-      (when (seq coll)
-        (cons (first coll) (remove-nth (dec index) (rest coll))))))))
-
-(defn replace-nth
-  "Returns a lazy sequence of the items in coll, with a new item replacing the
-  item at the supplied index. Runs in O(n) time. Returns a transducer when no
-  collection is provided."
-  {:added "1.2.0"}
-  ([index item]
-   (fn [rf]
-     (let [idx (volatile! (inc index))]
-       (fn
-         ([] (rf))
-         ([result] (rf result))
-         ([result x]
-          (if (zero? (vswap! idx dec))
-            (rf result item)
-            (rf result x)))))))
-  ([index item coll]
-   (lazy-seq
-    (if (zero? index)
-      (cons item (rest coll))
-      (when (seq coll)
-        (cons (first coll) (replace-nth (dec index) item (rest coll))))))))
-
-(defn- editable? [coll]
-  #?(:cljs
-     (satisfies? cljs.core/IEditableCollection coll)
-     :clj
-     (instance? clojure.lang.IEditableCollection coll)))
-
-(defn- reduce-map [f coll]
-  (let [coll' (if (record? coll) (into {} coll) coll)]
-    (if (editable? coll')
-      (persistent! (reduce-kv (f assoc!) (transient (empty coll')) coll'))
-      (reduce-kv (f assoc) (empty coll') coll'))))
-
-(defn map-keys
-  "Maps a function over the keys of an associative collection."
-  [f coll]
-  (reduce-map (fn [xf] (fn [m k v] (xf m (f k) v))) coll))
-
-(defn map-vals
-  "Maps a function over the values of one or more associative collections.
-  The function should accept number-of-colls arguments. Any keys which are not
-  shared among all collections are ignored."
-  ([f coll]
-   (reduce-map (fn [xf] (fn [m k v] (xf m k (f v)))) coll))
-  ([f c1 & colls]
-   (reduce-map
-    (fn [xf]
-      (fn [m k v]
-        (if (every? #(contains? % k) colls)
-          (xf m k (apply f v (map #(get % k) colls)))
-          m)))
-    c1)))
-
-
-
 (defn vec-of-vecs? [v]
   (and (vector? v)
        (every? vector? v)))
-
 
 (defn more-than-one? [coll]
   (> (count coll) 1))
@@ -295,16 +120,12 @@
                      coll)]
     [(:valid ret*) (:invalid ret*)]))
 
-
-
-
 (defn map-css-tuple-args [coll]
   (map #(let [x (if (vector? %) % [%])]
           (->> x
                (map kw->cssvar2)
                (str/join " ")))
        coll))
-
 
 (defn double-quote-data-attr-selector-values [v]
   (if (re-find #"=" v)
@@ -314,332 +135,7 @@
     v))
 
 
-(defn insert-at [vc i elem]
-  (into (conj (subvec vc 0 i) elem)
-        (subvec vc i)))
-
-
-
-
-
-(defn parse-numeric-string [s]
-  #?(:clj  (if (str/includes? s ".")
-             (Double/parseDouble s)
-             (Long/parseLong s))
-     :cljs (if (str/includes? s ".")
-             (js/parseFloat s)
-             (js/parseInt s 10))))
-
-;; Constants & Regexes for css-str->clj
-(def css-math-ops-syms #{'+ '- '* '/})
-(def css-math-ops-strs ["+" "-" "*" "/"])
-(def css-color-fns #{"oklch" "rgb" "rgba" "hsl" "hsla" "lch" "lab" "color"})
-
-(def numeric-re #"^-?\d+(\.\d+)?$")
-(def string-literal-re #"^\"(.*)\"$|^'(.*)'$")
-(def css-var-re #"(?s)^var\((.*)\)$")
-(def css-fn-re #"(?s)^([a-zA-Z-]+)\((.*)\)$")
-(def css-fn-check-re #"(?s)^[a-zA-Z-]+\(.*$")
-(def surrounding-parens-re #"(?s)^\(.*\)$")
-
-(defn cssval->ks
-  "Converts a standard css property value string to kushi syntax.
-   For dev, converting code at repl, or tool use with rewrite-clj etc."
-  [css-str]
-  (letfn [
-          ;; Splits a string by a given delimiter, but only at the top level
-          ;; (depth 0). Ignores delimiters inside nested parentheses or quotes.
-          (split-top-level 
-           [s delim-char]
-            (loop [chars    (seq s)
-                   depth    0
-                   in-quote nil
-                   current  []
-                   result   []]
-              (if (empty? chars)
-                (let [last-str (str/trim (apply str current))]
-                  (if (empty? last-str) result (conj result last-str)))
-                (let [c         (first chars)
-                      new-quote (cond
-                                  (and (nil? in-quote) 
-                                       (or (= c \")
-                                           (= c \')))
-                                  c
-
-                                  (= in-quote c) 
-                                  nil
-
-                                  :else 
-                                  in-quote)
-                      new-depth (if new-quote 
-                                  depth
-                                  (cond (= c \() (inc depth)
-                                        (= c \)) (dec depth)
-                                        :else depth))]
-                  (if (and (zero? new-depth)
-                           (nil? new-quote)
-                           (= c delim-char))
-                    (recur (rest chars) 
-                           new-depth
-                           new-quote
-                           []
-                           (let [trimmed (str/trim (apply str current))]
-                             (if (empty? trimmed) 
-                               result 
-                               (conj result trimmed))))
-                    (recur (rest chars) 
-                           new-depth
-                           new-quote
-                           (conj current c)
-                           result))))))
-
-          ;; Converts a base string literal into its corresponding clj type:
-          ;; math operator symbol, number, explicitly quoted string, or keyword.
-          (parse-literal [s]
-            (cond
-              (some #{(str s)} css-math-ops-strs) (symbol s)
-              
-              (re-matches numeric-re s)
-              (parse-numeric-string s)
-
-              (re-matches string-literal-re s)
-              (let [[_ d-q s-q] (re-matches string-literal-re s)]
-                (or d-q s-q))
-
-              :else
-              (keyword s)))
-
-          ;; Parses a css custom prop (var) into a keyword.
-          ;; Chains any fallback values together using the '||' separator.
-          (parse-var [s]
-            (let [[_ inner-args] (re-matches css-var-re s)
-                  parts          (split-top-level inner-args \,)
-                  var-name       (let [v (str/trim (first parts))]
-                                   (if (str/starts-with? v "--")
-                                     (str "$" (subs v 2))
-                                     (str "$" v)))
-                  fallbacks      (map (fn [fallback-str]
-                                        (let [parsed (parse-node fallback-str)]
-                                          (cond
-                                            (keyword? parsed) (name parsed)
-                                            (symbol? parsed) (name parsed)
-                                            :else (str parsed))))
-                                      (rest parts))]
-              (keyword (str/join "||" (cons var-name fallbacks)))))
-
-
-          ;; Helper to construct a quoted list representing a css function call,
-          ;; parsing its arguments recursively based on the specified delimiter.
-          (build-fn-call [fn-name args-str delim]
-            (apply list 
-                   (symbol fn-name)
-                   (map parse-node (split-top-level args-str delim))))
-
-
-          ;; Identifies the specific css function and routes it to the correct
-          ;; formatting logic (e.g., calc prefixing vs space-separated vs
-          ;;  comma-separated etc).
-          (parse-func [s]
-            (let [[_ fn-name args-str] (re-matches css-fn-re s)]
-              (cond
-                (= fn-name "calc")
-                (list 'calc (parse-node args-str))
-
-                (css-color-fns fn-name)
-                (build-fn-call fn-name args-str \space)
-
-                :else
-                (build-fn-call fn-name args-str \,))))
-
-
-          ;; The core recursive fn. Determines the type of the current string
-          ;; fragment and dispatches to the appropriate parsing function.
-          (parse-node [s]
-            (let [s           (str/trim s)
-                  s           (if (re-matches surrounding-parens-re s)
-                                (str/trim (subs s 1 (dec (count s))))
-                                s)
-                  comma-parts (split-top-level s \,)
-                  space-parts (split-top-level s \space)]
-              
-              (cond
-                (> (count comma-parts) 1)
-                (mapv parse-node comma-parts)
-
-                (> (count space-parts) 1)
-                (let [parts (mapv parse-node space-parts)]
-                  (if (some css-math-ops-syms parts)
-                    (loop [res (nth parts 0)
-                           idx 1]
-                      (if (< idx (count parts))
-                        (recur (list (nth parts idx)
-                                     res
-                                     (nth parts (inc idx)))
-                               (+ idx 2))
-                        res))
-                    parts))
-
-                (str/starts-with? s "var(")
-                (parse-var s)
-
-                (re-matches css-fn-check-re s)
-                (parse-func s)
-
-                :else
-                (parse-literal s))))]
-    
-    (parse-node css-str)))
-
-
-(defn tokenized-css-shorthand-value->double-vector [x]
-  (or (some-> x
-              (when-> keyword?)
-              name
-              (when-> #(re-find #":" %))
-              (str/split #":")
-              (->> (mapv keyword))
-              vector)
-      x))
-
-
-(defn css-str-prop-values->structured-syntax [vc]
-  (->> vc
-       (map-indexed 
-        (fn [i v]
-          (if (even? i)
-            (if (and (string? v)
-                     (not (re-find #" " v)))
-              (keyword v)
-              v)
-            ;; values
-            (if (vector? v)
-              (css-str-prop-values->structured-syntax v)
-              (cond
-                (= v "\"\"")
-                "\"\""
-
-                (string? v)
-                (cssval->ks v)
-
-                (keyword? v)
-                (tokenized-css-shorthand-value->double-vector v)
-
-                :else
-                v)))))
-       (apply array-map))) 
-
-
-(defn- legacy-sx-args->vec [args classes]
-  (reduce (fn [acc x]
-            (cond (keyword? x)
-                  (if (re-find #"--" (name x))
-                    (apply conj acc
-                           (let [[k v] (str/split (name x) #"--")
-                                 k     (or (get-in shorthand/shorthand-syntax [1 k])
-                                           (get-in shorthand/shorthand-syntax [2 k])
-                                           (get-in shorthand/shorthand-syntax [3 k])
-                                           k)
-                                 v     (or (get-in shorthand/shorthand-syntax [:enums k v])
-                                           v)]
-
-                             [k v]))
-                    (swap! classes conj (name x)))
-                  (vector? x)
-                  (apply conj acc x)
-                  (map? x)
-                  (apply conj acc (reduce-kv (fn [vc k v] (conj vc k v)) [] x))
-                  :else
-                  x))
-          []
-          args))
-
-
-(defn legacy-sx-call->sx2 
-  "This can be used to transform sx calls to newer syntax
-
-   (legacy-sx-call->sx2 
-    '(merge-attrs
-      (sx \".ks-callout\"
-          :position--relative
-          :d--flex
-          :flex-direction--row
-          :jc--c
-          :ai--c
-          :w--100%
-          :gap--$icon-enhanceable-gap
-          [:--padding-block-start \"calc (var (--callout-padding-block) * var (--callout-padding-block-start-reduction-ratio, 1))\"]
-          [:--padding-block-end   :$callout-padding-block]
-          [:--padding-inline      :$callout-padding-inline]
-          :pi--$_padding-inline
-          :pbs--$_padding-block-start
-          :pbe--$_padding-block-end)
-
-      {:aria-busy  loading
-       :aria-label (when loading \"loading\")}
-
-      (when stroke-width
-        {:style {\"--_stroke-width\" (name stroke-width)}})
-
-      (when-not (false? inert) {:data-ks-inert \"\"})
-      (when loading {:data-ks-ui-spinner \"\"})
-
-      &attrs))
-
-      =>
-          
-      (sx
-        {:position              :relative
-          :display               :flex
-          :flex-direction        :row
-          :justify-content       :center
-          :align-items           :center
-          :width                 :100%
-          :gap                   :$icon-enhanceable-gap
-          :--padding-block-start '(calc
-                                  (* :$callout-padding-block :$callout-padding-block-start-reduction-ratio||1))
-          :--padding-block-end   :$callout-padding-block
-          :--padding-inline      :$callout-padding-inline
-          :padding-inline        :$_padding-inline
-          :padding-block-start   :$_padding-block-start
-          :padding-block-end     :$_padding-block-end}
-        {:aria-busy loading :aria-label '(when loading \"loading\")}
-        (when stroke-width {:style {\"--_stroke-width\" '(name stroke-width)}})
-        (when-not '(false? inert) {:data-ks-inert \"\"})
-        (when loading {:data-ks-ui-spinner \"\"})
-        &attrs)"
-  [coll]
-  (let [merge-attrs? (-> coll first (= 'merge-attrs))
-
-        coll         (if merge-attrs?
-                       (rest coll)
-                       coll)
-
-        vc           (mapv (fn [x]
-                             (cond
-                               (some-> x (when-> list?) first (= 'sx))
-                               (let [[_ a & args*] x
-                                     class         (when (and (string? a)
-                                                              (str/starts-with? a "."))
-                                                     a)
-                                     args          (if class args* (cons a args*))
-                                     classes       (atom [])
-                                     ;; flat vec of kvs
-                                     kvs           (legacy-sx-args->vec args classes)]
-                                 (kushi.css.util/css-str-prop-values->structured-syntax kvs))
-
-                               (map? x)
-                               x
-
-                               (list? x)
-                               (cons (first x) (rest x))
-
-                               :else
-                               x))
-                           coll)]
-    (cons 'sx (if merge-attrs? vc (rest vc)))))
-
-
-
+;; TODO - create cssformat lib
 ;; -----------------------------------------------------------------------------
 ;; css beautification  
 ;; -----------------------------------------------------------------------------
