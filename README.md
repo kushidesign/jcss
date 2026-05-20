@@ -67,6 +67,7 @@ The following dialects all pass `jcss-test-suite`:
 (css ".foo" 
      {:color            '(light-dark black white)
       :background-color '(light-dark white black)
+      :background-image '(linear-gradient [:to :bottom-right] :black :white)
       :width            '(calc (* 2 (max :5px :$my-width))))
 
 
@@ -174,7 +175,7 @@ Or, import into your namespace:
 
 ## Basic Usage
 
-`jcss.api/css` takes a selector and hashmap, and returns a serialized
+Passing `jcss.api/css`  a selector and hashmap, and returns a serialized
 css ruleset:
 
 ```Clojure
@@ -182,7 +183,7 @@ css ruleset:
   (:require
    [jcss.api :refer [css]]))
 
-(css .foo
+(css ".foo"
      {:color      :red
       :text-align :center
       :fs         :18px)})
@@ -198,7 +199,7 @@ Will produce:
 
 You can also use strings for the keys or values:
 ```Clojure
-(css .foo
+(css ".foo"
      {:color      :red
       :text-align :center
       :fs         :18px
@@ -206,14 +207,70 @@ You can also use strings for the keys or values:
 ```
 
 
-For the most commonly used props and values, a shorthand syntax is available
+For the most commonly used props and values, a [terse shorthand grammer](#terse-grammer) is available
 ```Clojure
-(css .foo
+(css ".foo"
      {:c  :red
       :ta :c
       :fs :18px)})
 ```
+
+Passing `jcss.api/css` just the style map returns a serialized css block (no selector):
+```
+(css ".foo"
+     {:color      :red
+      :text-align :center
+      :fs         :18px)})
+; =>
+"{
+  color: red;
+  text-align: center;
+  font-size: 18px;
+}"
+```
+
+You can pass an optional leading config map to  `jcss.api/css` to control formatting, output, comments, etc:
+```
+(css {:comment   "This is my css rule"
+      :format    false
+      :output-to "./public/css/styles.css"
+      :append    true}
+     ".foo"
+     {:color      :red
+      :text-align :center
+      :fs         :18px)})
+; =>
+/* This is my css rule */
+".foo {color: red; text-align: center; font-size: 18px;}"
+```
+
 <br>
+
+
+## Producing style sheets
+The main goal of JCSS is to provide a `css` function with a boring DSl that gives you back
+a CSS string. You are free to incorporate it into your project or workflow any way you see fit.
+That being said, `JCSS` provides a few helpers and suggestions for incorporation into your project.
+
+### Usage of `stylesheet`
+```clojure
+(stylesheet
+ {:output-to "./public/css/styles.css"}
+ ".foo" {color: red}
+ ".bar" {text-align: center})
+```
+
+### Usage of `defcss`
+`defcss` works the same as css, but returns nil. It is meant to be used with an analyzer.
+
+```clojure
+(defcss
+ ".foo"
+  {color: red})
+
+```
+
+Please refer to the examples folder in this repo for some sample projects you can run.
 
 
 ## Using css custom properties (aka css variables)
@@ -362,7 +419,7 @@ for active breakpoints. JCSS ships with the following, industry-standard, mobile
 ```
 
 Both the names and values can be customized via supplying a kwargs vector (not a
-map). Because CSS Media Queries must be explicity ordered, this scale must be written as a vector of kwargs. Below is an example of a scale that is desktop-first and uses different names.<br>
+map). Because CSS Media Queries must be explicity ordered, this scale must be written as a vector of kwargs. Below is an example of how to reset the scale, with a scale that is desktop-first and uses different names.<br>
 
 Note that in the case of desktop-first (`max-width`), the order is reversed
 (relative to mobile-first / `min-width`).
@@ -377,10 +434,9 @@ Note that in the case of desktop-first (`max-width`), the order is reversed
   :mobile {:max-width :768px}
   :small {:max-width :640px}]
 ```
-Any media-query modifier that you use must correspond to a key in the breakpoint
-scale.
+Any namespaced keyword that you use for nested styles under a breakpoint must correspond to a key in the breakpoint scale.
 
-Usage of an explicit string for a custom breakpoint
+You can of course use an explicit string for a custom breakpoint
 ```Clojure
 (css .foo
      {:font-size                   :18px
@@ -464,7 +520,7 @@ Internally, JCSS reorders CSS properties (sub-ordering is alphabetic):
 }
 ```
 
-If, for some reason, you want to disable this ordering, just pass an array map to `css`:
+If, for some reason, you want to disable this ordering, you can do so ala-carte by passing an array map to `css`:
 ```clojure
 (css ".foo"
      (array-map
@@ -489,7 +545,7 @@ write them like this:
 ;; with a nested vector (similar to garden-css)
 (css {:b [[:1px] [:solid] [:black]]})
 
-;; with a strings
+;; with a string
 (css .foo {:border "1px solid black"})
 ```
 
@@ -529,7 +585,7 @@ text-shadow: 5px 5px 10px red, -5px -5px 10px blue;
 <br>
 
 
-## Shorthand grammer
+## Terse grammer
 
 More examples, using the optional shorthand grammer.
 ```Clojure
