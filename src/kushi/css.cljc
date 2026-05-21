@@ -854,12 +854,60 @@
                e
           (println e))))
 
-
 (defmacro ^:public css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
    block."
-  [sel & args]
-  (css-rule* sel args &form &env))
+  [& args]
+  ;; TODO - "Conform" args here, then dispatch appropriately
+  (? (m/conform)))
+#_(defmacro ^:public css-rule
+  "Returns a serialized css ruleset, with selector and potentially nested css
+   block."
+  [& args]
+  (let [[a b c]         args
+        leading-map?    (map? a)
+        leading-string? (cond (string? a) a (string? b) b)]
+    (cond leading-map?
+          (cond (and (string? b) (map? c))    ;<- ruleset with options
+                (css-rule* {:sel       b 
+                            :style-map c 
+                            :opts      a 
+                            :&form     &form 
+                            :&env      &env})
+                (and (string? b) (vector? c)) ;<- keyframes with options
+                (css-rule* {:sel       b
+                            :style-map nil
+                            :opts      a
+                            :keyframes (drop 2 args)
+                            :&form     &form 
+                            :&env      &env})
+
+                (map? b)                      ;<- just a css-block, with options
+                (css-rule* {:style-map b
+                            :opts      a
+                            :&form     &form 
+                            :&env      &env})
+                :else                         ;<- just a css-block
+                (css-rule* {:style-map a
+                            :&form     &form 
+                            :&env      &env}))
+
+          leading-string?
+          (cond (map? b)          ;<- ruleset
+                {:sel       a 
+                 :style-map b 
+                 :opts      nil
+                 :&form     &form 
+                 :&env      &env})
+          
+          (cond (vector? b)          ;<- 
+                {:sel       a 
+                 :style-map b 
+                 :opts      nil
+                 :&form     &form 
+                 :&env      &env})
+
+          )))
 
 (defmacro ^:public ?css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css

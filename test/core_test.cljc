@@ -6,6 +6,7 @@
             [lasertag.core]
             [kushi.css.schemas :as schemas]
             [malli.core :as m]
+            [kushi.css.util :refer [printcss]]
             [kushi.css :refer [css-rule ?css-rule css-rule*]]))
 
 
@@ -238,7 +239,11 @@
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
 
+(? {:print-with printcss} 
+ (css-rule {:comment "My comment"}
+           ".foo"
+           {:color :red}))
 
-(explain-malli ::schemas/css-args-schema '(css-rule 12 #_"@keyframes duh" [:50% {:color :red}]))
+;; (explain-malli ::schemas/css-args-schema '(css-rule 12 #_"@keyframes duh" [:50% {:color :red}]))
 
-(? (m/validate [:cat [:= 'css-rule] ::schemas/css-selector ::schemas/style-map2] ['css-rule ".duh" {:&p {:color :red}}]))
+;; (? (m/validate [:cat [:= 'css-rule] ::schemas/css-selector ::schemas/style-map2] ['css-rule ".duh" {:&p {:color :red}}]))

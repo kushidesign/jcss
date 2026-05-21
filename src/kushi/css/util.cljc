@@ -48,6 +48,62 @@
 (defn nameable? [x]
   (or (string? x) (keyword? x) (symbol? x)))
 
+(defn stringify [x]
+  (if (nameable? x) (name x) (str x)))
+
+(defn kebab->shorthand [x]
+  (->> (-> x
+           stringify
+           (str/split #"-"))
+       (map #(nth % 0 nil))
+       str/join))
+
+(defn- normalize-blank-lines
+  "Any blank lines with whitespace will be collapsed to an empty string"
+  [s]
+  (->> s
+       str/split-lines
+       (mapv #(if (and (str/blank? %) (some-> % count pos?))
+                ""
+                %))
+       (str/join "\n")))
+
+(defn- ml-str-with-adjusted-indentation [s]
+  (let [re #"\n( +)"
+        s  (normalize-blank-lines s)
+        n  (some->> s
+                    str
+                    (re-seq re)
+                    (group-by #(count (second %)))
+                    keys
+                    (apply min))
+        f  (fn [[a]] (str "\n" (subs a (inc n))))
+        s  (str/replace s re f)]
+    s))
+
+(defn str-ml
+  {:doc "Takes a multi-line string and normalizes the indentation.
+         Useful for multi-line strings that are nested inside data structures,
+         because some editors automatically format these for readability, but
+         the resulting strings have unexpected indentations on lines after the
+         first."
+   :examples '[{:desc "String as map entry value"
+                :forms [[(ml-str "Line one
+                                  Line two
+                                  Line three
+                                    - Line four")
+                         "Line one\nLine two\nLine three\n  - Line four"]]}]}
+  [s]
+  (ml-str-with-adjusted-indentation s))
+
+(defn string-ml? [x]
+  (boolean (and (string? x) (re-find #"\n" x))))
+
+(defn ml-str->vec [s]
+  (-> s
+      str-ml
+      (str/split #"\n")
+      vec))
 
 ;; TODO - get this to support ||
 ;; Check out kushi.css.hydrated/hydrated-css-var

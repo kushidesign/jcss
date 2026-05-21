@@ -302,10 +302,34 @@
      [:fn #(and (list? %) (= 'css-rule (nth % 0 nil)))]
 
      ;; ## Schemas for args to `css-rule` ---------------------------------------
+     
+     ::ruleset-with-options
+     [:cat [:= 'css-rule] :map ::css-selector ::style-map2]
+
+     ::keyframes-with-options
+     [:cat [:= 'css-rule] :map ::keyframe-selector [:+ ::keyframe]]
+
+     ::css-block-with-options
+     [:cat [:= 'css-rule] :map ::style-map2]
+
+     ::css-block
+     [:cat [:= 'css-rule] ::style-map2]
+
+     ::ruleset
+     [:cat [:= 'css-rule] ::css-selector ::style-map2]
+
+     ::keyframes
+     [:cat [:= 'css-rule] ::keyframe-selector [:+ ::keyframe]]
+
      ::css-args-schema
      [:or
-      [:cat [:= 'css-rule] ::keyframe-selector [:+ ::keyframe]]
-      [:cat [:= 'css-rule] ::css-selector ::style-map2]]
+      ::ruleset
+      ::ruleset-with-options
+      ::keyframes
+      ::keyframes-with-options
+      ::css-block
+      ::css-block-with-options
+      ]
 
      ;; ## Schemas for args to `sx`, `css`, and `defcss` macros -----------------
      
