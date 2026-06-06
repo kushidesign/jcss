@@ -10,7 +10,7 @@ It is a general purpose library with a focus on simplicity, flexibility, and per
 
 ### Key features:
 - Define styles with Clojure hashmap syntax 
-- Produces standardized, idiomatic, nested CSS
+- Produces modern (2026), standardized, idiomatic, nested CSS
 - Simplified syntax for CSS vars
 - List notation for CSS functions
 - Prefix notation for `calc` CSS function
@@ -38,6 +38,8 @@ The following dialects all pass `jcss-test-suite`:
 <br>
 
 ### Quick tour
+Some basic call signature examples to demonstrate the syntax. All examples return a serialized css ruleset.
+
 ```clojure
 (require '[jcss.api :refer [css]])
 
@@ -63,15 +65,23 @@ The following dialects all pass `jcss-test-suite`:
       })
 
 
-;; CSS functions
+;; CSS functions are expressed with a quoted list
+(css ".foo" 
+     {:background-image '(linear-gradient [:to :bottom-right] :black :white))
+
+
+;; You can use prefix notation with the `calc` function
+(css ".foo" 
+     {:width '(calc (* 2 (max :5px :$my-width))))
+
+
+;; light-dark CSS function example
 (css ".foo" 
      {:color            '(light-dark black white)
-      :background-color '(light-dark white black)
-      :background-image '(linear-gradient [:to :bottom-right] :black :white)
-      :width            '(calc (* 2 (max :5px :$my-width))))
+      :background-color '(light-dark white black))
 
 
-;; Predefined media queries via global config
+;; Predefined media queries via global config, using a special namespaced kw syntax
 (css ".foo" 
      {:font-size :18px
       :media/sm  {:font-size :22px})
@@ -89,12 +99,12 @@ The following dialects all pass `jcss-test-suite`:
       "@supports (color: color(display-p3 0 0 0))" {:color '(display-p3 1 0 0)}})
       
 
-;; CSS value lists
+;; CSS value lists use vector notation
 (css .foo 
      {:font-family ["FiraCodeRegular" "Consolas" "monospace"]})
 
 
-;; CSS shorthand properties
+;; CSS shorthand properties use double vector notation
 (css ".foo" 
      {:border [[:1px :solid :black]]})
 
@@ -140,8 +150,7 @@ The following dialects all pass `jcss-test-suite`:
 
 ## Setup
 
-Add as a dependency to your project:
-
+### Add as a dependency to your project:
 
 deps:
 ```Clojure
@@ -155,7 +164,7 @@ lein:
 
 <br>
 
-Require:
+### Require:
 
 ```Clojure
 (require '[jcss.api :refer [css]])
@@ -175,7 +184,7 @@ Or, import into your namespace:
 
 ## Basic Usage
 
-Passing `jcss.api/css`  a selector and hashmap, and returns a serialized
+Passing `jcss.api/css` a selector and hashmap returns a serialized
 css ruleset:
 
 ```Clojure
@@ -200,10 +209,7 @@ Will produce:
 You can also use strings for the keys or values:
 ```Clojure
 (css ".foo"
-     {:color      :red
-      :text-align :center
-      :fs         :18px
-      "border"    "1px solid black")})
+     {"border" "1px solid black")})
 ```
 
 
@@ -217,8 +223,7 @@ For the most commonly used props and values, a [terse shorthand grammer](#terse-
 
 Passing `jcss.api/css` just the style map returns a serialized css block (no selector):
 ```
-(css ".foo"
-     {:color      :red
+(css {:color      :red
       :text-align :center
       :fs         :18px)})
 ; =>
@@ -233,7 +238,7 @@ You can pass an optional leading config map to  `jcss.api/css` to control format
 ```
 (css {:comment   "This is my css rule"
       :format    false
-      :output-to "./public/css/styles.css"
+      :out       "./public/css/styles.css"
       :append    true}
      ".foo"
      {:color      :red
@@ -245,36 +250,48 @@ You can pass an optional leading config map to  `jcss.api/css` to control format
 ```
 
 <br>
-
+<br>
 
 ## Producing style sheets
-The main goal of JCSS is to provide a `css` function with a boring DSl that gives you back
+The baseline functionality of JCSS is encapsulated in the `css` function, which provides a straightforward DSL that gives you back
 a CSS string. You are free to incorporate it into your project or workflow any way you see fit.
-That being said, `JCSS` provides a few helpers and suggestions for incorporation into your project.
+That being said, `JCSS` provides a few helpers and suggestions for incorporation into a typical project that uses HTML & CSS.
+
+<br>
 
 ### Usage of `stylesheet`
 ```clojure
+(ns myns.core
+  (:require
+   [jcss.api :refer [stylesheet]]))
+
 (stylesheet
- {:output-to "./public/css/styles.css"}
+ {:out "./public/css/styles.css"}
  ".foo" {color: red}
  ".bar" {text-align: center})
 ```
 
 ### Usage of `defcss`
-`defcss` works the same as css, but returns nil. It is meant to be used with an analyzer.
+`defcss` works the same as css, but returns `nil`. It is meant to be used with an analyzer.
 
 ```clojure
+(ns myns.core
+  (:require
+   [jcss.api :refer [defcss]]))
+
 (defcss
  ".foo"
-  {color: red})
+ {color: red})
 
 ```
 
 Please refer to the examples folder in this repo for some sample projects you can run.
 
+<br>
+<br>
 
 ## Using css custom properties (aka css variables)
-In the tradition of Sass and Less, JCSS uses a leading `$` syntax for css
+In the tradition of Sass and Less, JCSS uses a leading `$` syntax for CSS
 custom properties
 
 The example below uses `:$red-500`, which will set the `color` property to
@@ -321,7 +338,7 @@ produces:
   }
 }
 ```
-Note the difference in output between "&span" "& span"
+Note the difference in output between `"&span" ` and `"& span"`
 ```Clojure
 (css .foo 
     {:color   :silver
@@ -342,7 +359,7 @@ Produces:
 ;; <p class="foo">black text <span>red text</span></div> 
 ```
 
-If you want to use keywords with the above example, you can use underscores
+If you want to use keywords with the above example, you can use underscores:
 ```Clojure
 (css .foo 
     {:color   :silver
@@ -494,7 +511,7 @@ Internally, JCSS reorders CSS properties (sub-ordering is alphabetic):
     6. Any other pseudo elements 
 5. Nested pre-defined media queries (sorted based on `jcss.api/media` breakpoint scale)
 6. Nested media queries
-8. Nested @supports, for supply overrides based on detected feature support
+8. Nested @supports, for supplying overrides based on detected feature support
 
 ```
 .foo {
@@ -543,15 +560,17 @@ write them like this:
 (css .foo {:border 1px:solid:black}) -->
 ```Clojure
 ;; with a nested vector (similar to garden-css)
-(css {:b [[:1px] [:solid] [:black]]})
+(css ".foo" {:border [[:1px] [:solid] [:black]]})
 
 ;; with a string
-(css .foo {:border "1px solid black"})
+(css ".foo" {:border "1px solid black"})
 ```
 
 All of the above examples will resolve to the following css declaration:
 ```css
-border: 1px solid black;
+.foo {
+  border: 1px solid black;
+}
 ```
 
 <br>
@@ -562,23 +581,27 @@ In css, sometimes multiple values are seperated by commas to indicate they are
 ordered, or that there are ordered alternatives. With JCSS, you can write
 them like this (similar to `garden-css`):
 ```Clojure
-(css .foo {:font-family ["FiraCodeRegular" "Consolas" :monospace]})
+(css ".foo" {:font-family ["FiraCodeRegular" "Consolas" :monospace]})
 ```
 
 The above will resolve to the following css declaration:
 ```css
-font-family: FiraCodeRegular, Consolas, monospace;
+.foo {
+  font-family: FiraCodeRegular, Consolas, monospace;
+}
 ```
 
 The example below uses a list of css shorthand values in order to render
 multiple text-shadows in different colors:
 ```Clojure
-(css .foo {:text-shadow [[5px :5px :10px :red] [:5px :-5px :10px :blue]]})
+(css ".foo" {:text-shadow [[5px :5px :10px :red] [:5px :-5px :10px :blue]]})
 ```
 
 The above will resolve to the following css declaration:
 ```css
-text-shadow: 5px 5px 10px red, -5px -5px 10px blue;
+.foo {
+  text-shadow: 5px 5px 10px red, -5px -5px 10px blue;
+}
 ```
 
 <br>
@@ -589,7 +612,7 @@ text-shadow: 5px 5px 10px red, -5px -5px 10px blue;
 
 More examples, using the optional shorthand grammer.
 ```Clojure
-{:c  :red     ; :color--red
+{:c  :red    ; :color--red
  :ai :c      ; :align-items--center
  :ai :e      ; :align-items--end
  :ta :r      ; :text-align--right
