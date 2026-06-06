@@ -15,7 +15,9 @@
    [kushi.css.util :as util :refer [beautify-css keyed partition-by-pred
                                     printcss spaces]]
    [lasertag.core :as lasertag]
-   [malli.core]))
+   [malli.core]
+   [clojure.spec.alpha :as s]
+   [malli.core :as m]))
 
 
 
@@ -469,18 +471,25 @@
 
 (defn vectorized*
   [coll]
-  (let [pre-hydrated  (pre-hydrated coll)
-        conformed-map (!? (conformed-map* pre-hydrated))
-        vectorized2   (-> coll
-                          vector-of-style-maps
-                          top-level-maps->vecs)]
+  (let [
+        ;; pre-hydrated  (pre-hydrated coll)
+        ;; conformed-map (!? (conformed-map* pre-hydrated))
+        coll-new              (-> coll first second)
+        ;; vector-of-style-maps  (-> coll vector-of-style-maps)
+        vector-of-style-maps2 (->> coll-new
+                                   pre-hydrated
+                                   (postwalk hydrate-css-prop+val)
+                                   vector)
+        ;; _                     (? :- (= vector-of-style-maps vector-of-style-maps2))
+        vectorized2           (top-level-maps->vecs vector-of-style-maps2)]
 
     (!? (keyed [coll
-                conformed-map 
+                ;; conformed-map 
                 vectorized2]))              
 
-    {:conformed-map conformed-map
-     :vectorized    vectorized2}))
+    {
+     ;;  :conformed-map conformed-map
+     :vectorized vectorized2}))
 
 
 ;;         GGGGGGGGGGGGGRRRRRRRRRRRRRRRRR   PPPPPPPPPPPPPPPPP   
@@ -650,7 +659,7 @@
 
 (defn grouped-css-declarations [conformed-args]
   (let [{:keys [vectorized]}
-        (!? (vectorized* (!? conformed-args)))]
+        (vectorized* (!? conformed-args))]
     (!? 'grouped-new
         (->> vectorized 
              (!? 'vectorized)
@@ -678,6 +687,36 @@
                  :css-block)]
     #_(keyed [args &form &env fname sel conformed-args invalid-args])
     (when (seq invalid-args)
+      ;; (spec/explain ::specs/sx-args args)
+      (cssrule-args-warning
+       {:fname             fname
+        :args              args
+        :invalid-args      invalid-args
+        :&form             &form
+        :&env              &env
+        :block             ret
+        :display-selector? true
+        :sel               sel}))
+    ret))
+
+(defn nested-css-block2
+  "Returns a potentially nested block of css"
+  [{:keys [sel stylemap opts &form &env] :as m}]
+  ;; clean opts here and issue warning about bad opts
+  ;; clean map here and issue warning about bad args
+  (let [
+        {:keys [conformed-args invalid-args]}
+        (schemas/conformed-args [stylemap])
+        
+
+        ;; TODO - FIX HERE
+        ret
+        (some->> conformed-args
+                 grouped-css-declarations
+                 css-block*
+                 :css-block)]
+    #_(keyed [args &form &env fname sel conformed-args invalid-args])
+    #_(when (seq invalid-args)
       ;; (spec/explain ::specs/sx-args args)
       (cssrule-args-warning
        {:fname             fname
@@ -831,7 +870,6 @@
              ;; Normal css-rule -------------------------------------------
              (if-not (schemas/valid? ::schemas/css-selector sel)
                (do
-
                  (explain-malli [:and
                                  :string
                                  [:fn #(re-find schemas/css-selector-re %)]]
@@ -854,12 +892,95 @@
                e
           (println e))))
 
+
+
+(defn normalized-args [k args]
+  (let [[a b c] args]
+    (case k
+      ::schemas/ruleset
+      {:sel      a 
+       :stylemap b 
+       :opts     nil}
+
+      ::schemas/ruleset-with-options   ;<- ruleset with options
+      {:sel      b 
+       :stylemap c 
+       :opts     a}
+
+      ::schemas/keyframes              ;<- keyframes with options
+      {:sel       a
+       :stylemap  nil
+       :opts      nil
+       :keyframes (drop 1 args)}
+
+      ::schemas/keyframes-with-options ;<- keyframes with options
+      {:sel       b
+       :stylemap  nil
+       :opts      a
+       :keyframes (drop 2 args)}
+
+
+      ::schemas/css-block-with-options ;<- just a css-block, with options
+      {:stylemap b
+       :opts     a}
+
+      ::schemas/css-block              ;<- just a css-block
+      {:stylemap a})))
+
 (defmacro ^:public css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
-   block."
+   block.
+
+   Accepts multiple calling conventions (arities/argument profiles), which are
+   normalized to a single options map and forwarded to the underlying
+   implementation.
+
+   Examples:"
   [& args]
-  ;; TODO - "Conform" args here, then dispatch appropriately
-  (? (m/conform)))
+  ;; First, we use a Malli parser for a "loose" validation and narrowing based
+  ;; on the profile of the args. In the majority of cases, this will yield the 
+  ;; keyword of the loose schema in the registry that we can use to resolve
+  ;; another keyword which maps to a schema in the registry to use for the final
+  ;; validation. This schema also has a pre-compiled validator, which we will
+  ;; use to validate the args. The staged validation strategy helps construct a
+  ;; more accurate warning if there is a problem with the args.
+  (if-let [k (some-> &form schemas/css-sig-loose-parser :key)]
+    (let [css-sig-validator-key
+          (get schemas/css-sig-validator-key-by-loose-parser-key k)]
+      (if-let [validator (get schemas/css-sig-validator css-sig-validator-key)]
+        (if (validator &form)
+          ;; Args are valid, normalize args into a map based on the profile,
+          ;; Dispatch to implementation
+          (let [m (assoc (normalized-args css-sig-validator-key args)
+                         :&env
+                         &env
+                         :&form
+                         &form)]
+            #_(cond
+              (contains? #{::schemas/ruleset
+                           ::schemas/ruleset-with-options}
+                         css-sig-validator-key)
+              (nested-css-block2 m)) 
+            (css-rule* (first args) (rest args) &form &env))
+          ;; Else print humanized report via bling.explain/explain-malli
+          (println "Bad args whoa"))
+        ;; Warn if loose -> strict validation schemas or logic is broken.
+        ;; This is more a development warning, should not ever surface to user.
+        (do (println (str "No CSS args validator found for profile key: " k))
+            (println &form))))
+
+    ;; Invalid args, did not even pass a loose args parser, so we have no idea
+    ;; what the intention was. Print humanized report via
+    ;; bling.explain/explain-malli. This report should give examples of various
+    ;; args profiles.
+    (do (println "bad args to jcss.core/css-rule:")
+        (println &form)))
+
+  #_(? (m/validate (m/schema ::schemas/maybe-ruleset {:registry schemas/registry})
+                   [:cat [:= 'css-rule] :string :map]
+                   &form))
+  #_(css-rule* (first args) (rest args) &form &env))
+
 #_(defmacro ^:public css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
    block."
@@ -918,26 +1039,10 @@
 
 ;; TODO
 
-
+;; Get normalized args working
 ;; Test validation logic with `_` in `[data=\"foo_bar\"]`
-;; `convert-symbols-to-css-vars` config option?  maybe not?  Only relevant in use-case world, or if so, use separate fn css-data.
-;; Return AST from lightning?
-;; Example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
-;; Leading config map? {:format false :output :data}
 
-
-;; Use bling.explain/explain-malli
-
-;; Change registry to NOT use namespaced keywords
-;; You can pass a :registry option to m/validate, maybe `kushi.schemas/registry`
-
-;; First need to create a schema for css-rule that:
-;; has different profiles for different signatures, use malli [:or]:
-
-;; detect leading options map
-
-;; detect just map (css block)
-
+;; Add more granularity for css-rule:
 ;; @charset
 ;; @keyframes
 ;; @font-face
@@ -946,16 +1051,15 @@
 ;; reference: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules
 
 
-;; then use explain malli
+;; Then use explain malli
+
+;; Questions for just straight validation (without "loose" gating):
 ;; - Why is "Must satisfy" nil?
 ;; - Why is Schema only a keyword? (related to registry?)
 ;; - How to put custom error message in that schema (args profile) branch
 
 
 ;; Create separate project for multiplatform testing thing, run as some kind of task?
-
-
-;; Create separate project for - `csslit`? `cssformat`? With a nice project page. 
 
 
 ;; Refactor warnings.
@@ -1051,3 +1155,10 @@
 ;;   - playground
 ;;   - wizards (tooling)
 
+
+;; Other considerations:
+;; `convert-symbols-to-css-vars` config option?  maybe not?  Only relevant in use-case world, or if so, use separate fn css-data.
+;; Return AST from lightning?
+;; Example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
+;; Consider changing registry to NOT use namespaced keywords
+;; You can pass a :registry option to m/validate, maybe `kushi.schemas/registry`

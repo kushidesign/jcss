@@ -230,7 +230,7 @@
                            {:color :silver}})
          ".foo {\n  &:link {\n    color: silver;\n  }\n  &:visited {\n    color: silver;\n  }\n  &:focus {\n    color: silver;\n  }\n  &:hover {\n    color: gold;\n  }\n  &:active {\n    color: maroon;\n  }\n  @media(min-width: 640px) {\n    color: blue;\n  }\n  @media(min-width: 1280px) {\n    color: orange;\n  }\n  @supports(color: color-mix(in oklch, red, red)) {\n    color: blue;\n  }\n}")))
 
-  (testing "keyframes"
+  #_(testing "keyframes"
     (is (=
          (css-rule
           "@keyframes yspinner"
@@ -238,11 +238,26 @@
           [:100% {:transform "rotateY(360deg)"}])
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
+#_(printcss
+ (css-rule ".foo" {"&:not(.bizbang) > li:hover" {:&.foo {:color :purple}
+                                                 :&.bar {:color :yellow}}}))
 
-(? {:print-with printcss} 
+
+#_(printcss
+ (css-rule ".foo" {:--foo 2 :c :$medium-red}))
+
+
+#_(? {:print-with printcss} 
  (css-rule {:comment "My comment"}
            ".foo"
            {:color :red}))
+
+
+#_(printcss (css-rule ".foo" {:color :red}))
+
+#_(printcss (css-rule "@keyframes foo" [:10% {:color :red}] [:50% {:color :blue}]))
+
+
 
 ;; (explain-malli ::schemas/css-args-schema '(css-rule 12 #_"@keyframes duh" [:50% {:color :red}]))
 

@@ -1,8 +1,10 @@
 (ns kushi.css.schemas
-  (:require [malli.core :as m]
-            [malli.registry :as mr]
-            [clojure.string :as string]
-            [kushi.css.defs :as defs]))
+  (:require [clojure.string :as string]
+            [clojure.string :as str]
+            [fireworks.core :refer [!? ?]]
+            [kushi.css.defs :as defs]
+            [malli.core :as m]
+            [malli.registry :as mr]))
 
 
 ;; -----------------------------------------------------------------------------
@@ -246,6 +248,7 @@
      ::keyframe-name
      [:or ::keyframe-ident ::keyframe-percentage]
 
+     ;; should be vector
      ::keyframe
      [:tuple ::keyframe-name ::style-map2]
 
@@ -296,42 +299,73 @@
        [:other    [:fn vector?]]]]
 
 
-     ;; ## Schemas for css-rule-call --------------------------------------------
+     ;; ## Schemas for css-rule-call -------------------------------------------
      
      ::css-rule-call
      [:fn #(and (list? %) (= 'css-rule (nth % 0 nil)))]
 
-     ;; ## Schemas for args to `css-rule` ---------------------------------------
+     ;; ## Schemas for args to `css-rule` --------------------------------------
      
+     ::maybe-ruleset-with-options
+     [:cat [:= 'css-rule] :map :string :map]
+
      ::ruleset-with-options
      [:cat [:= 'css-rule] :map ::css-selector ::style-map2]
+
+     ::maybe-keyframes-with-options
+     [:cat [:= 'css-rule] :map :string [:+ vector?]]
 
      ::keyframes-with-options
      [:cat [:= 'css-rule] :map ::keyframe-selector [:+ ::keyframe]]
 
+     ::maybe-css-block-with-options
+     [:cat [:= 'css-rule] :map :map]
+
      ::css-block-with-options
      [:cat [:= 'css-rule] :map ::style-map2]
+
+     ::maybe-css-block
+     [:cat [:= 'css-rule] :map]
 
      ::css-block
      [:cat [:= 'css-rule] ::style-map2]
 
+     ::maybe-ruleset
+     [:cat [:= 'css-rule] :string :map]
+
      ::ruleset
      [:cat [:= 'css-rule] ::css-selector ::style-map2]
+
+     ::maybe-keyframes
+     [:cat [:= 'css-rule] :string [:+ vector?]]
 
      ::keyframes
      [:cat [:= 'css-rule] ::keyframe-selector [:+ ::keyframe]]
 
+
+     ;; ## Schemas for arg to signatures to macros -------------------------
+     ;; Keep these synced (count and order)
+
      ::css-args-schema
-     [:or
+     [:orn
       ::ruleset
       ::ruleset-with-options
       ::keyframes
       ::keyframes-with-options
       ::css-block
-      ::css-block-with-options
-      ]
+      ::css-block-with-options]
 
-     ;; ## Schemas for args to `sx`, `css`, and `defcss` macros -----------------
+     ::css-args-schema-loose
+     [:orn
+      ::maybe-ruleset
+      ::maybe-ruleset-with-options
+      ::maybe-keyframes
+      ::maybe-keyframes-with-options
+      ::maybe-css-block
+      ::maybe-css-block-with-options]
+
+
+     ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
      
      ::valid-sx-arg
      [:orn
@@ -344,6 +378,36 @@
 
      ::css-rule-args
      [:cat ::supplied-selector ::valid-sx-arg]})))
+
+
+(def css-sig-loose-parser
+  (m/parser ::css-args-schema-loose {:registry registry}))
+
+(defn orn-ks [registry k]
+  (->> (m/schema k {:registry registry})
+       m/deref-all
+       m/form
+       rest))
+
+(def css-sig-validator-key-by-loose-parser-key
+  (->> ::css-args-schema-loose
+       (orn-ks registry)
+       (reduce (fn [m k] 
+                 (assoc m
+                        k
+                        (-> k str (subs 1) (str/replace #"/maybe-" "/") keyword)))
+               {}))
+  )
+
+(def css-sig-validator
+  (!? (->> ::css-args-schema
+           (orn-ks registry)
+           (reduce (fn [m k] 
+                     (assoc m
+                            k
+                            (m/validator k {:registry registry})))
+                   {}))
+      ))
 
 
 
@@ -377,7 +441,8 @@
     (sequential? x)
     (mapv tags->vecs x)
 
-    :else x))
+    :else
+    x))
 
 (defn parse
   [schema value]
