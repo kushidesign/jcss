@@ -1,3 +1,143 @@
+;; TODO
+
+;; Use `:map-of` for style-map things
+;; 
+;; Finalize strategy for narrowed warnings
+;; Restore all previous warnings
+;; Troubleshoot explain-malli warnings - make a test suite to track regressions
+;; -- Think more about disjunction "loosening"
+
+;; Test validation logic with `_` in `[data=\"foo_bar\"]`
+
+
+;; Add more granularity for css-rule:
+;; @charset
+;; @keyframes
+;; @font-face
+;; @layer, @supports, @container
+;; normal
+;; reference: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules
+
+
+;; Then use explain malli
+
+;; Questions for just straight validation (without "loose" gating):
+;; - Why is "Must satisfy" nil?
+;; - Why is Schema only a keyword? (related to registry?)
+;; - How to put custom error message in that schema (args profile) branch
+
+
+;; Create separate project for multiplatform testing thing, run as some kind of task?
+
+
+;; Refactor warnings.
+;; Refactor util namespace, don't need alot of that stuff.
+;; Refactor hydrate and remove extras
+;; Fold defs, cssfn, media, and hydrated into main api namespace. Maybe util?
+;; Remove specs.cljc.
+;; Lift remainder out of css so just jcss.api, jcss.schemas, jcss.terse, maybe jcss.util
+
+
+;; Do some perf tests vs garden.
+;; Identify places for performance gains.
+
+
+;; Make workflow thing that watches project, scans project for use of stylesheet
+;; or defcss and writes to specified folder based on metadata in namespace, overriden by config on local call
+;; - Should you do a "bundler?"
+;; - Does this require the analyzer thing to be working?
+
+
+;; API:
+
+;; stylesheet     (takes optional config map & and css/defcss calls)
+'(stylesheet
+  ".foo"
+  {:color :green}
+
+  "#other-selector"
+  (array-map
+   :.foo    :10px
+   :.height :200px))
+
+;; defcss         (takes sel and & args, returns nil)
+;; css            (takes sel and & args, returns string)
+;; css-block    ? (takes & args, returns string)
+
+;; maybe just `css` takes `& args` and analyzes
+;; (css {:format false :output-to "foo.css"} ".bang" {...}) => writes file, returns nil 
+;; (css {:format false} ".bang" {...}) => returns string, full ruleset, no formatting 
+;; (css {:comment "blah blah"} ".bang" {...}) => returns string, full ruleset, with comment 
+;; (css ".bang" {...}) => returns string, full ruleset
+;; (css {...}) => returns string, no selector (just css block)
+;; (css "@keyframes foo" [...] [...]) => returns string, keyframes ruleset
+
+;; style          (for inline-styles that need a map, returns array map)
+;; inline-style   (for inline-styles that need a string, returns string)
+
+
+
+
+
+;; Road map phase two
+
+;; Analyzer
+;; Get "graph" and store as state, incorporate with watcher, so only changed
+;; files get analyzed. 
+;; - could allow simple css bundling
+
+;; Maybe just write files, not default to lightning
+
+
+
+;; Notes on changes to Kushi 
+
+;; Selectively write only 3 or 4 includes:
+
+;; (1) global file
+;; - reset + user reset,
+;; - :root (tokens) + user tokens,
+;; - body stuff + user body stuff
+;; - font-face
+;; - keyframes
+;; - utility functions + user utility functions
+
+;; (2) kushi-components
+
+;; (3) user-styles
+;; - user-components styles
+;; - local-styling (styles to merge onto components)
+
+;; (4) overrides (necessary?, try leaving out)
+
+
+;; Project Structure
+;; JCSS 
+;;   - functions
+;;   - macros
+;;   - analyzer
+
+;; kushi
+;;   - ui
+;;   - design-tokens
+;;   - playground
+;;   - wizards (tooling)
+
+
+;; Other considerations:
+;; `convert-symbols-to-css-vars` config option?  maybe not?  Only relevant in use-case world, or if so, use separate fn css-data.
+;; Return AST from lightning?
+;; Example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
+;; Consider changing registry to NOT use namespaced keywords
+;; You can pass a :registry option to m/validate, maybe `kushi.schemas/registry`
+
+;; What happens when you do:
+;; (css "@rule wtf"
+;;  (css "@rule wtf2"
+;;       {:color :blue})
+;;  (css "@rule wtf3"
+;;       {:color :orange}) )
+
 (ns kushi.css
   (:require ;; for testing
    ;;  [taoensso.tufte :as tufte]
@@ -12,8 +152,12 @@
    [kushi.css.defs :as defs]
    [kushi.css.hydrated :as hydrated]
    [kushi.css.schemas :as schemas]
-   [kushi.css.util :as util :refer [beautify-css keyed partition-by-pred
-                                    printcss spaces]]
+   [kushi.css.util :as util :refer [beautify-css
+                                    keyed
+                                    partition-by-pred
+                                    printcss
+                                    spaces
+                                    when->]]
    [lasertag.core :as lasertag]
    [malli.core]
    [clojure.spec.alpha :as s]
@@ -399,16 +543,16 @@
 ;; Flattening / Vectorizing
 ;; -----------------------------------------------------------------------------
 
-(defn- conformed-map* 
-  "Expects a vector of vectors, the output of `(schemas/conformed-args args)`"
-  [coll]
-  (reduce (fn [m [k v]]
-            (assoc m
-                   k 
-                   (conj (or (some-> m k) [])
-                         v)))
-          {}
-          coll))
+;; (defn- conformed-map* 
+;;   "Expects a vector of vectors, the output of `(schemas/conformed-args args)`"
+;;   [coll]
+;;   (reduce (fn [m [k v]]
+;;             (assoc m
+;;                    k 
+;;                    (conj (or (some-> m k) [])
+;;                          v)))
+;;           {}
+;;           coll))
 
 (defn- pre-hydrated
   "This is for dealing with values that might be:
@@ -436,27 +580,27 @@
       [hp val])
     x))
 
-(defn vector-of-style-maps [coll]
-  (reduce 
-   (fn [acc vc]
-     (conj acc 
-           (->> vc
-                (apply hash-map)
-                :style-map
-                pre-hydrated
-                (postwalk hydrate-css-prop+val
-                 #_(fn [x] 
-                            (if (map-entry? x)
-                              (let [[prop val] x
-                                    hp         (hydrated/hydrated-prop2 prop)
-                                    val        (if (map? val)
-                                                 val
-                                                 (hydrated/hydrated-val hp val))]
-                                [hp val])
-                              x))
-                 ))))
-   []
-   coll))
+;; (defn vector-of-style-maps [coll]
+;;   (reduce 
+;;    (fn [acc vc]
+;;      (conj acc 
+;;            (->> vc
+;;                 (apply hash-map)
+;;                 :style-map
+;;                 pre-hydrated
+;;                 (postwalk hydrate-css-prop+val
+;;                  #_(fn [x] 
+;;                             (if (map-entry? x)
+;;                               (let [[prop val] x
+;;                                     hp         (hydrated/hydrated-prop2 prop)
+;;                                     val        (if (map? val)
+;;                                                  val
+;;                                                  (hydrated/hydrated-val hp val))]
+;;                                 [hp val])
+;;                               x))
+;;                  ))))
+;;    []
+;;    coll))
 
 (defn- map->vec [v]
   (if (map? v) (into [] v) v))
@@ -469,27 +613,24 @@
            (apply conj [])
            (postwalk map->vec)))
 
-(defn vectorized*
-  [coll]
-  (let [
-        ;; pre-hydrated  (pre-hydrated coll)
-        ;; conformed-map (!? (conformed-map* pre-hydrated))
-        coll-new              (-> coll first second)
-        ;; vector-of-style-maps  (-> coll vector-of-style-maps)
-        vector-of-style-maps2 (->> coll-new
-                                   pre-hydrated
-                                   (postwalk hydrate-css-prop+val)
-                                   vector)
-        ;; _                     (? :- (= vector-of-style-maps vector-of-style-maps2))
-        vectorized2           (top-level-maps->vecs vector-of-style-maps2)]
+;; (defn vectorized*
+;;   [coll]
+;;   (let [
+;;         vectorized           (->> coll
+;;                                   pre-hydrated
+;;                                   (postwalk hydrate-css-prop+val)
+;;                                   vector
+;;                                   top-level-maps->vecs)]
 
-    (!? (keyed [coll
-                ;; conformed-map 
-                vectorized2]))              
+;;     (!? (keyed [coll
+;;                 ;; conformed-map 
+;;                 vectorized]))              
 
-    {
-     ;;  :conformed-map conformed-map
-     :vectorized vectorized2}))
+;;     #_{
+;;      ;;  :conformed-map conformed-map
+;;      :vectorized vectorized2}
+;;     vectorized
+;;     ))
 
 
 ;;         GGGGGGGGGGGGGRRRRRRRRRRRRRRRRR   PPPPPPPPPPPPPPPPP   
@@ -657,36 +798,50 @@
     ""
     coll)))
 
-(defn grouped-css-declarations [conformed-args]
-  (let [{:keys [vectorized]}
-        (vectorized* (!? conformed-args))]
-    (!? 'grouped-new
-        (->> vectorized 
-             (!? 'vectorized)
-             hydrated/hydrated-stacks
-            ;;  (!? 'hydrated)
-            ;;  (prewalk group-shared)
-            ;;  (!? 'grouped)
-             ))))
+;; (defn grouped-css-declarations [stylemap]
+;;   (!? 'grouped-css-declarations
+;;       (->> stylemap
+;;            pre-hydrated
+;;            (postwalk hydrate-css-prop+val)
+;;            vector
+;;            top-level-maps->vecs
+;;            hydrated/hydrated-stacks
+;;            ;;  (!? 'hydrated)
+;;            ;;  (prewalk group-shared)
+;;            ;;  (!? 'grouped)
+;;            )))
 
-(defn css-block* [conformed-args]
-  (let [grouped (grouped-css-declarations conformed-args)]
-    {:css-block     (str "{\n" (css-block-str grouped) "}")
-     :nested-vector grouped}))
+
+(defn css-block* [stylemap]
+  (let [grouped-css-declarations
+        (->> stylemap
+             pre-hydrated
+             (postwalk hydrate-css-prop+val)
+             vector
+             top-level-maps->vecs
+             hydrated/hydrated-stacks
+             ;;  (!? 'hydrated)
+             ;;  (prewalk group-shared)
+             ;;  (!? 'grouped)
+             )
+        ]
+    (str "{\n" (css-block-str grouped-css-declarations) "}")))
 
 
 (defn nested-css-block
   "Returns a potentially nested block of css"
   [args &form &env fname sel]
-  (let [{:keys [conformed-args invalid-args]}
-        (schemas/conformed-args args)
+  (? :- args)
+  (let [
+        ;; {:keys [conformed-args invalid-args]}
+        ;; (schemas/conformed-args args)
 
         ret
-        (some->> conformed-args
-                 css-block*
-                 :css-block)]
+        (some->> args
+                 first
+                 css-block*)]
     #_(keyed [args &form &env fname sel conformed-args invalid-args])
-    (when (seq invalid-args)
+    #_(when (seq invalid-args)
       ;; (spec/explain ::specs/sx-args args)
       (cssrule-args-warning
        {:fname             fname
@@ -699,7 +854,7 @@
         :sel               sel}))
     ret))
 
-(defn nested-css-block2
+#_(defn nested-css-block2
   "Returns a potentially nested block of css"
   [{:keys [sel stylemap opts &form &env] :as m}]
   ;; clean opts here and issue warning about bad opts
@@ -713,8 +868,7 @@
         ret
         (some->> conformed-args
                  grouped-css-declarations
-                 css-block*
-                 :css-block)]
+                 css-block*)]
     #_(keyed [args &form &env fname sel conformed-args invalid-args])
     #_(when (seq invalid-args)
       ;; (spec/explain ::specs/sx-args args)
@@ -779,6 +933,11 @@
 (defn double-nested-rule [nm blocks]
   (str nm
        " {\n"
+       (str/replace (str "  " (str/join "\n" blocks)) #"\n" "\n  ")
+       "\n}"))
+
+(defn double-nested-blocks [blocks]
+  (str " {\n"
        (str/replace (str "  " (str/join "\n" blocks)) #"\n" "\n  ")
        "\n}"))
 
@@ -894,7 +1053,7 @@
 
 
 
-(defn normalized-args [k args]
+(defn normalized-args* [k args]
   (let [[a b c] args]
     (case k
       ::schemas/ruleset
@@ -927,6 +1086,23 @@
       ::schemas/css-block              ;<- just a css-block
       {:stylemap a})))
 
+(defn css-comment [comment]
+  (when-not (-> comment str str/blank?)
+    (let [multi-line-comment? (some-> comment
+                                      (str/index-of "\n")
+                                      pos?)
+          lb                  (when multi-line-comment? "\n")]
+      (str "/* " lb comment lb " */\n"))))
+
+
+(defn- css-ruleset-str [m css-block-str]
+  (str (some-> m :opts :comment css-comment)
+       (some-> m :sel)
+       " "
+       css-block-str))
+
+
+
 (defmacro ^:public css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
    block.
@@ -941,33 +1117,51 @@
   ;; on the profile of the args. In the majority of cases, this will yield the 
   ;; keyword of the loose schema in the registry that we can use to resolve
   ;; another keyword which maps to a schema in the registry to use for the final
-  ;; validation. This schema also has a pre-compiled validator, which we will
-  ;; use to validate the args. The staged validation strategy helps construct a
-  ;; more accurate warning if there is a problem with the args.
+  ;; validation. This final schema also has a pre-compiled validator, which will
+  ;; be used to validate the args. The staged validation strategy helps
+  ;; construct a more accurate warning if there is a problem with the args.
   (if-let [k (some-> &form schemas/css-sig-loose-parser :key)]
-    (let [css-sig-validator-key
-          (get schemas/css-sig-validator-key-by-loose-parser-key k)]
-      (if-let [validator (get schemas/css-sig-validator css-sig-validator-key)]
-        (if (validator &form)
-          ;; Args are valid, normalize args into a map based on the profile,
-          ;; Dispatch to implementation
-          (let [m (assoc (normalized-args css-sig-validator-key args)
-                         :&env
-                         &env
-                         :&form
-                         &form)]
-            #_(cond
-              (contains? #{::schemas/ruleset
-                           ::schemas/ruleset-with-options}
-                         css-sig-validator-key)
-              (nested-css-block2 m)) 
-            (css-rule* (first args) (rest args) &form &env))
-          ;; Else print humanized report via bling.explain/explain-malli
-          (println "Bad args whoa"))
-        ;; Warn if loose -> strict validation schemas or logic is broken.
-        ;; This is more a development warning, should not ever surface to user.
-        (do (println (str "No CSS args validator found for profile key: " k))
-            (println &form))))
+    (if-let [validator (get schemas/css-sig-validator k)]
+      (let [valid?          (validator &form)
+            expanded-schema (schemas/expand-form schemas/registry k)
+            _               (when-not valid?
+                              (explain-malli expanded-schema &form)
+                              #_(explain-malli derefed-schema &form))]
+        ;; Args are valid, normalize args into a map based on the profile,
+        ;; Dispatch to implementation
+        (let [{:keys [stylemap keyframes] 
+               :as   m}
+              (assoc (normalized-args* k args)
+                     :&env
+                     &env
+                     :&form
+                     &form)]
+          (cond
+            (contains? #{::schemas/ruleset
+                         ::schemas/ruleset-with-options}
+                       k)
+            (css-ruleset-str m (css-block* stylemap))
+
+            (contains? #{::schemas/keyframes
+                         ::schemas/keyframes-with-options}
+                       k)
+            (css-ruleset-str
+             m
+             (let [keyframe-blocks 
+                   (for [[nested-sel stylemap] keyframes]
+                     (css-ruleset-str (assoc m :sel (name nested-sel))
+                                      (css-block* stylemap)))]
+               (double-nested-blocks keyframe-blocks)))
+            
+            (contains? #{::schemas/css-block
+                         ::schemas/css-block-with-options}
+                       k)
+            (css-ruleset-str m (css-block* stylemap)))))
+
+      ;; Warn if loose -> strict validation schemas or logic is broken.
+      ;; This is more a development warning, should not ever surface to user.
+      (do (println (str "No CSS args validator found for profile key: " k))
+          (println &form)))
 
     ;; Invalid args, did not even pass a loose args parser, so we have no idea
     ;; what the intention was. Print humanized report via
@@ -1030,135 +1224,9 @@
 
           )))
 
+
 (defmacro ^:public ?css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
    block."
   [sel & args]
   (printcss (css-rule* sel args &form &env)))
-
-
-;; TODO
-
-;; Get normalized args working
-;; Test validation logic with `_` in `[data=\"foo_bar\"]`
-
-;; Add more granularity for css-rule:
-;; @charset
-;; @keyframes
-;; @font-face
-;; @layer, @supports, @container
-;; normal
-;; reference: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules
-
-
-;; Then use explain malli
-
-;; Questions for just straight validation (without "loose" gating):
-;; - Why is "Must satisfy" nil?
-;; - Why is Schema only a keyword? (related to registry?)
-;; - How to put custom error message in that schema (args profile) branch
-
-
-;; Create separate project for multiplatform testing thing, run as some kind of task?
-
-
-;; Refactor warnings.
-;; Refactor util namespace, don't need alot of that stuff.
-;; Refactor hydrate and remove extras
-;; Fold defs, cssfn, media, and hydrated into main api namespace. Maybe util?
-;; Remove specs.cljc.
-;; Lift remainder out of css so just jcss.api, jcss.schemas, jcss.terse, maybe jcss.util
-
-
-;; Do some perf tests vs garden.
-;; Identify places for performance gains.
-
-
-;; Make workflow thing that watches project, scans project for use of stylesheet
-;; or defcss and writes to specified folder based on metadata in namespace, overriden by config on local call
-;; - Should you do a "bundler?"
-;; - Does this require the analyzer thing to be working?
-
-
-;; API:
-
-;; stylesheet     (takes optional config map & and css/defcss calls)
-'(stylesheet
-  ".foo"
-  {:color :green}
-
-  "#other-selector"
-  (array-map
-   :.foo    :10px
-   :.height :200px))
-
-;; defcss         (takes sel and & args, returns nil)
-;; css            (takes sel and & args, returns string)
-;; css-block    ? (takes & args, returns string)
-
-;; maybe just `css` takes `& args` and analyzes
-;; (css {:format false :output-to "foo.css"} ".bang" {...}) => writes file, returns nil 
-;; (css {:format false} ".bang" {...}) => returns string, full ruleset, no formatting 
-;; (css {:comment "blah blah"} ".bang" {...}) => returns string, full ruleset, with comment 
-;; (css ".bang" {...}) => returns string, full ruleset
-;; (css {...}) => returns string, no selector (just css block)
-;; (css "@keyframes foo" [...] [...]) => returns string, keyframes ruleset
-
-;; style          (for inline-styles that need a map, returns array map)
-;; inline-style   (for inline-styles that need a string, returns string)
-
-
-
-
-
-;; Road map phase two
-
-;; Analyzer
-;; Get "graph" and store as state, incorporate with watcher, so only changed
-;; files get analyzed. 
-;; - could allow simple css bundling
-
-;; Maybe just write files, not default to lightning
-
-
-
-;; Notes on changes to Kushi 
-
-;; Selectively write only 3 or 4 includes:
-
-;; (1) global file
-;; - reset + user reset,
-;; - :root (tokens) + user tokens,
-;; - body stuff + user body stuff
-;; - font-face
-;; - keyframes
-;; - utility functions + user utility functions
-
-;; (2) kushi-components
-
-;; (3) user-styles
-;; - user-components styles
-;; - local-styling (styles to merge onto components)
-
-;; (4) overrides (necessary?, try leaving out)
-
-
-;; Project Structure
-;; JCSS 
-;;   - functions
-;;   - macros
-;;   - analyzer
-
-;; kushi
-;;   - ui
-;;   - design-tokens
-;;   - playground
-;;   - wizards (tooling)
-
-
-;; Other considerations:
-;; `convert-symbols-to-css-vars` config option?  maybe not?  Only relevant in use-case world, or if so, use separate fn css-data.
-;; Return AST from lightning?
-;; Example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
-;; Consider changing registry to NOT use namespaced keywords
-;; You can pass a :registry option to m/validate, maybe `kushi.schemas/registry`

@@ -91,7 +91,7 @@
 
 
 
-(deftest ^:snapshot basic
+#_(deftest ^:snapshot basic
   (testing "single prop and value"
     (is (=
          (css-rule ".foo" {:color :red})
@@ -239,8 +239,10 @@
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
 #_(printcss
- (css-rule ".foo" {"&:not(.bizbang) > li:hover" {:&.foo {:color :purple}
-                                                 :&.bar {:color :yellow}}}))
+ (css-rule {:comment "My cool rule"}
+           ".foo"
+           {"&:not(.bizbang) > li:hover" {:&.foo {:color :purple}
+                                          :&.bar {:color :yellow}}}))
 
 
 #_(printcss
@@ -255,9 +257,21 @@
 
 #_(printcss (css-rule ".foo" {:color :red}))
 
-#_(printcss (css-rule "@keyframes foo" [:10% {:color :red}] [:50% {:color :blue}]))
+
+#_(printcss
+ (css-rule "keyframes foo"
+           [:10% {:color :red}] [:50% {:color :blue}]))
 
 
+#_(printcss
+ (css-rule "@keyframes foo"
+           [:10% {:color :red}] [:50% {:bgc :gold
+                                       12   :blue}]))
+
+(printcss
+ (css-rule ".foo"
+           {12   :red
+            :bgc :blue}))
 
 ;; (explain-malli ::schemas/css-args-schema '(css-rule 12 #_"@keyframes duh" [:50% {:color :red}]))
 

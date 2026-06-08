@@ -1,8 +1,8 @@
 (ns kushi.css.schemas
-  (:require [clojure.string :as string]
-            [clojure.string :as str]
+  (:require [clojure.string :as str]
             [fireworks.core :refer [!? ?]]
             [kushi.css.defs :as defs]
+            [lasertag.core :as lasertag]
             [malli.core :as m]
             [malli.registry :as mr]))
 
@@ -136,7 +136,9 @@
      [:and :string [:fn #(re-find #"^@.+$" %)]]
 
      ::keyframe-selector
-     [:and :string [:fn #(re-find #"^@keyframes [a-zA-Z0-1_-]+.*$" %)]]
+     [:re {:examples ["@keyframes foo" "@keyframes foo-bar"]}
+      #"^@keyframes [a-zA-Z0-1_-]+.*$"]
+     #_[:and :string [:fn #(re-find #"^@keyframes [a-zA-Z0-1_-]+.*$" %)]]
 
      ::layer-selector
      [:and :string [:fn #(re-find #"^@layer [a-zA-Z0-1_-]+.*$" %)]]
@@ -192,11 +194,11 @@
      [:and ::s|kw [:fn #(re-find #"^-?[a-z-]+$" (name %))]]
 
      ::css-custom-prop
-     [:and ::s|kw [:fn #(string/starts-with? (name %) "--")]]
+     [:and ::s|kw [:fn #(str/starts-with? (name %) "--")]]
 
      ::bare-pseudo-class
      [:fn #(let [nm (name %)]
-             (when-not (string/starts-with? nm ":")
+             (when-not (str/starts-with? nm ":")
                (when-let [[_ x] (re-find #"^([a-z]+)" nm)]
                  (contains? defs/pseudo-classes-set (keyword x)))))]
 
@@ -213,13 +215,13 @@
       [:fn #(if (m/validate ::breakpoint % {:registry registry})
               true
               (not (m/validate ::namespaced-kw % {:registry registry})))]
-      [:fn #(and (or (string/starts-with? (name %) "&")
-                     (string/starts-with? (name %) "@"))
+      [:fn #(and (or (str/starts-with? (name %) "&")
+                     (str/starts-with? (name %) "@"))
                  (re-find css-prop-stack-re (name %)))]
       [:fn #(not (m/validate ::bare-pseudo-class % {:registry registry}))]]
 
      ::at-rule
-     [:and ::s|kw [:fn #(string/starts-with? (name %) "@")]]
+     [:and ::s|kw [:fn #(str/starts-with? (name %) "@")]]
 
      ::css-prop-for-style-attribute
      [:and ::s|kw
@@ -273,10 +275,14 @@
       ::css-prop-stack+style-map
       ::breakpoint+style-map]
 
+     ;; TODO - How to show / isolate bad kv or key or just value?
+     ;; Maybe not use every? fn, instead use `:map-of`?
+     ;; Look at kushi.css.schemas in OG kushi
      ::style-map2
      [:and :map
       [:fn #(every? (fn [entry]
-                      (m/validate ::style-map2-entry (vec entry) {:registry registry}))
+                      (m/validate ::style-map2-entry (vec entry)
+                                  {:registry registry}))
                     %)]]
 
      ::style-map-for-style-attribute
@@ -289,9 +295,9 @@
      [:sequential
       [:orn
        [:media    [:fn #(and (vector? %) (= 2 (count %))
-                             (string/starts-with? (first %) "@media"))]]
+                             (str/starts-with? (first %) "@media"))]]
        [:supports [:fn #(and (vector? %) (= 2 (count %))
-                             (string/starts-with? (first %) "@supports"))]]
+                             (str/starts-with? (first %) "@supports"))]]
        [:lvfha    [:fn #(and (vector? %) (= 2 (count %))
                              (re-find #"^&:(?:link|visited|focus|hover|active)" (first %)))]]
        [:nested   [:fn #(and (vector? %) (= 2 (count %))
@@ -347,7 +353,7 @@
      ;; Keep these synced (count and order)
 
      ::css-args-schema
-     [:orn
+     [:or
       ::ruleset
       ::ruleset-with-options
       ::keyframes
@@ -357,12 +363,12 @@
 
      ::css-args-schema-loose
      [:orn
-      ::maybe-ruleset
-      ::maybe-ruleset-with-options
-      ::maybe-keyframes
-      ::maybe-keyframes-with-options
-      ::maybe-css-block
-      ::maybe-css-block-with-options]
+      [::ruleset                 ::maybe-ruleset]
+      [::ruleset-with-options    ::maybe-ruleset-with-options]
+      [::keyframes               ::maybe-keyframes]
+      [::keyframes-with-options  ::maybe-keyframes-with-options]
+      [::css-block               ::maybe-css-block]
+      [::css-block-with-options  ::maybe-css-block-with-options]]
 
 
      ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
@@ -389,7 +395,7 @@
        m/form
        rest))
 
-(def css-sig-validator-key-by-loose-parser-key
+#_(def css-sig-validator-key-by-loose-parser-key
   (->> ::css-args-schema-loose
        (orn-ks registry)
        (reduce (fn [m k] 
@@ -461,3 +467,31 @@
         parsed       (m/parse ::sx-args valid-args {:registry registry})]
     {:conformed-args (tags->vecs parsed)
      :invalid-args   invalid-args}))
+
+;; (declare myreg)
+
+;; (def myreg
+;;   (mr/set-default-registry!
+;;    (merge
+;;     (m/default-schemas)
+;;     {::kf-selector
+;;      [:and :string [:fn #(re-find #"^@keyframes [a-zA-Z0-1_-]+.*$" %)]]
+
+;;      ::kf
+;;      [:tuple :string :map]
+
+;;      ::kfs
+;;      [:cat [:= 'css-rule] ::kf-selector [:+ ::kf]]
+;;      })))
+
+(defn expand-form [registry form]
+  (cond
+    (qualified-keyword? form)
+    (if-let [s (mr/schema registry form)]
+      (expand-form registry (m/form (m/schema s {:registry registry})))
+      form)
+
+    (sequential? form)
+    (mapv #(expand-form registry %) form)
+
+    :else form))
