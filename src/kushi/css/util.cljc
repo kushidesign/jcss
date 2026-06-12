@@ -491,91 +491,102 @@
   Example:
     (beautify-css \".btn { color: red; }\" {:indentation 2})"
   [css-string & [opts]]
-  (let [indent-spaces (:indentation opts 2)
-        theme         (get opts :theme default-beautify-css-theme)
-        align-vals?   (:align-values? opts true)
-        tokens        (re-seq css-token-re css-string)]
-    (loop [toks        tokens
-           indent      0
-           chunk       []
-           out         []
-           align-stack '(0)]
-      (if (empty? toks)
-        (str (str/trim (str/join "" out)) "\n")
-        (let [t         (first toks)
-              next-toks (rest toks)]
-          (cond
-            ;; Format floating comments and maintain indentation levels
-            (str/starts-with? t "/*")
-            (recur next-toks
-                   indent
-                   []
-                   (conj out
-                         (make-indent indent indent-spaces)
-                         (colorize t :comments theme)
-                         "\n")
-                   align-stack)
+  (let [ret (let [indent-spaces (:indentation opts 2)
+                  theme         (get opts :theme default-beautify-css-theme)
+                  align-vals?   (:align-values? opts true)
+                  tokens        (re-seq css-token-re css-string)]
+              (loop [toks        tokens
+                     indent      0
+                     chunk       []
+                     out         []
+                     align-stack '(0)]
+                (if (empty? toks)
+                  (str (str/trim (str/join "" out)) "\n")
+                  (let [t         (first toks)
+                        next-toks (rest toks)]
+                    (cond
+                      ;; Format floating comments and maintain indentation levels
+                      (str/starts-with? t "/*")
+                      (recur next-toks
+                             indent
+                             []
+                             (conj out
+                                   (make-indent indent indent-spaces)
+                                   (colorize t :comments theme)
+                                   "\n")
+                             align-stack)
 
-            ;; Enter a new block: format the selector and scan for max prop len
-            (= t "{")
-            (let [selector   (str/trim (str/join "" chunk))
-                  next-align (if align-vals?
-                               (block-max-prop-length next-toks)
-                               0)]
-              (recur next-toks
-                     (inc indent)
-                     []
-                     (conj out
-                           (make-indent indent indent-spaces)
-                           (format-selector selector theme)
-                           " "
-                           (colorize "{" :curly-brackets theme)
-                           "\n")
-                     (conj align-stack next-align)))
+                      ;; Enter a new block: format the selector and scan for max prop len
+                      (= t "{")
+                      (let [selector   (str/trim (str/join "" chunk))
+                            next-align (if align-vals?
+                                         (block-max-prop-length next-toks)
+                                         0)]
+                        (recur next-toks
+                               (inc indent)
+                               []
+                               (conj out
+                                     (make-indent indent indent-spaces)
+                                     (format-selector selector theme)
+                                     " "
+                                     (colorize "{" :curly-brackets theme)
+                                     "\n")
+                               (conj align-stack next-align)))
 
-            ;; Exit a block: process remaining declarations and decrease indent
-            (= t "}")
-            (let [decl       (process-declaration chunk
-                                                  indent
-                                                  indent-spaces
-                                                  theme
-                                                  (first align-stack))
-                  new-indent (max 0 (dec indent))
-                  new-stack  (if (next align-stack)
-                               (pop align-stack)
-                               '(0))]
-              (recur next-toks
-                     new-indent
-                     []
-                     (conj out
-                           (if decl (str decl "\n") "")
-                           (make-indent new-indent indent-spaces)
-                           (colorize "}" :curly-brackets theme)
-                           "\n")
-                     new-stack))
+                      ;; Exit a block: process remaining declarations and decrease indent
+                      (= t "}")
+                      (let [decl       (process-declaration chunk
+                                                            indent
+                                                            indent-spaces
+                                                            theme
+                                                            (first align-stack))
+                            new-indent (max 0 (dec indent))
+                            new-stack  (if (next align-stack)
+                                         (pop align-stack)
+                                         '(0))]
+                        (recur next-toks
+                               new-indent
+                               []
+                               (conj out
+                                     (if decl (str decl "\n") "")
+                                     (make-indent new-indent indent-spaces)
+                                     (colorize "}" :curly-brackets theme)
+                                     "\n")
+                               new-stack))
 
-            ;; End of declaration: process property and value string
-            (= t ";")
-            (let [decl (process-declaration chunk
-                                            indent
-                                            indent-spaces
-                                            theme
-                                            (first align-stack))]
-              (recur next-toks
-                     indent
-                     []
-                     (conj out
-                           (if decl
-                             (str decl (colorize ";" :semi-colons theme) "\n")
-                             ""))
-                     align-stack))
+                      ;; End of declaration: process property and value string
+                      (= t ";")
+                      (let [decl (process-declaration chunk
+                                                      indent
+                                                      indent-spaces
+                                                      theme
+                                                      (first align-stack))]
+                        (recur next-toks
+                               indent
+                               []
+                               (conj out
+                                     (if decl
+                                       (str decl (colorize ";" :semi-colons theme) "\n")
+                                       ""))
+                               align-stack))
 
-            ;; Accumulate text into the chunk until a structural token is hit
-            :else
-            (recur next-toks
-                   indent
-                   (conj chunk t)
-                   out
-                   align-stack)))))))
+                      ;; Accumulate text into the chunk until a structural token is hit
+                      :else
+                      (recur next-toks
+                             indent
+                             (conj chunk t)
+                             out
+                             align-stack))))))
+        ret (str/replace ret #"\n$" "")]
+    ret))
+
+
+(defn collect [pred data]
+  (cond
+    (pred data)        [data]
+    (map? data)        (into [] (mapcat #(collect pred %) (vals data)))
+    (coll? data)       (into [] (mapcat #(collect pred %) data))
+    :else              []))
+
 
 (defn spaces [n] (str/join (repeat n " ")))
