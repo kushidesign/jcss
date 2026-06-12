@@ -3,11 +3,14 @@
                :cljs [cljs.test :refer-macros [deftest is testing]])
             [fireworks.core :refer [? !? ?> !?>]]
             [bling.explain :refer [explain-malli]]
+            [bling.hifi :refer [hifi print-hifi]]
+            [clojure.string :as str]
+            [bling.core :refer [callout print-bling bling]]
             [lasertag.core]
             [kushi.css.schemas :as schemas]
             [malli.core :as m]
             [kushi.css.util :refer [printcss]]
-            [kushi.css :refer [css-rule ?css-rule css-rule*]]))
+            [kushi.css :refer [css-rule #_css-rule* ?css-rule]]))
 
 
 #_(deftest invalid-args
@@ -238,41 +241,88 @@
           [:100% {:transform "rotateY(360deg)"}])
          "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
-#_(printcss
- (css-rule {:comment "My cool rule"}
-           ".foo"
-           {"&:not(.bizbang) > li:hover" {:&.foo {:color :purple}
-                                          :&.bar {:color :yellow}}}))
+
+(defn printcss+ [label s]
+  (print-bling [:bold.gray-bg.white (str " " label " ")])
+  (some-> s printcss)
+  (print-bling [:bold.light-grey (str/join (repeat (+  2 (count label)) "━"))])
+  (println "\n")
+  (println "\n"))
 
 
-#_(printcss
- (css-rule ".foo" {:--foo 2 :c :$medium-red}))
+(do 
+
+  (printcss+
+   "Ruleset with map as body"
+   (css-rule ".foo"
+             {:color :red}))
+
+  (printcss+
+   "Ruleset with map as body, bad entries"
+   (css-rule ".foo"
+             {:color :red
+              :s     {:color :red}
+              :p     {:color :gold}}))
 
 
-#_(? {:print-with printcss} 
- (css-rule {:comment "My comment"}
-           ".foo"
-           {:color :red}))
+  (printcss+
+   "Ruleset with map as body, with options"
+   (css-rule {:comment "Foo"}
+             ".foo"
+             {:color :red}))
 
 
-#_(printcss (css-rule ".foo" {:color :red}))
+  (printcss+
+   "CSS block with map as body"
+   (css-rule {:color :red}))
+
+  (printcss+
+   "CSS block with map as body, with-options"
+   (css-rule {:comment "Foo"} {:color :red}))
+
+  (printcss+
+   "Keyframes with map, bad map entry"
+   (css-rule "@keyframes foo"
+             {:10% {:color :red}
+              :blow {:bgc :gold}}))
+
+  (printcss+
+   "Keyframes with map and options"
+   (css-rule {:comment "Foo"}
+             "@keyframes foo"
+             {:10% {:color :red}
+              :50% {:bgc :gold}}))
 
 
-#_(printcss
- (css-rule "keyframes foo"
-           [:10% {:color :red}] [:50% {:color :blue}]))
+  (printcss+
+   "charset at-rule, with options"
+   (css-rule {:comment "Foo"}
+             "@charset"
+             "utf-8"))
+
+  #_(printcss+
+   "charset at-rule"
+   (css-rule "@charset"
+             "utf-8"))
+
+  #_(printcss+
+   "at-rule, bad name"
+   (css-rule "@dumb" {:color :red}))
+
+  
+
+  #_(printcss+
+   "Bad second args"
+   (css-rule ".foo" 12))
+)
 
 
-#_(printcss
- (css-rule "@keyframes foo"
-           [:10% {:color :red}] [:50% {:bgc :gold
-                                       12   :blue}]))
+(printcss+
+ "nested rule"
+ (css-rule "@layer foo"
+           {".bar" {:color :black}}))
 
-(printcss
- (css-rule ".foo"
-           {12   :red
-            :bgc :blue}))
 
-;; (explain-malli ::schemas/css-args-schema '(css-rule 12 #_"@keyframes duh" [:50% {:color :red}]))
-
-;; (? (m/validate [:cat [:= 'css-rule] ::schemas/css-selector ::schemas/style-map2] ['css-rule ".duh" {:&p {:color :red}}]))
+#_(printcss+
+ "nested rule"
+ (css-rule* "@layer foo" (css-rule* ".bar" {:color :black})))

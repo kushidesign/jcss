@@ -3,6 +3,7 @@
             [fireworks.core :refer [!? ?]]
             [kushi.css.defs :as defs]
             [lasertag.core :as lasertag]
+            [kushi.css.util :as util :refer [when-> when->>]]
             [malli.core :as m]
             [malli.registry :as mr]))
 
@@ -10,6 +11,8 @@
 ;; -----------------------------------------------------------------------------
 ;; # Regular Expressions
 ;; -----------------------------------------------------------------------------
+
+
 
 ;; ## Utility regexps ----------------------------------------------------------
 
@@ -68,6 +71,9 @@
 (def css-selector-re
   (re-pattern-be css-selector-re-base))
 
+(def at-rule-selector-re
+  #"^@.+$")
+
 (def classname-with-dot-re
   #"^\.\D[^\:\s]*$")
 
@@ -96,9 +102,51 @@
 ;; # Schema Registry
 ;; -----------------------------------------------------------------------------
 
+;; ## Registry helpers ---------------------------------------------------------
+(defn named-enum [& xs]
+  (->> xs
+       (reduce 
+        (fn [acc x]
+          (cond (string? x) 
+                (conj acc x (keyword x))
+                (qualified-keyword? x)
+                (conj acc x (str x))
+                (keyword? x)
+                (conj acc x (name x))))
+        [])
+       distinct
+       (into [:enum])))
+
+(defn split-pair-on-space [s]
+  (some-> s
+          (when-> string?)
+          (str/split #" ")
+          (when-> (fn [coll] (= 2 (count coll))))))
+
 ;; Forward declaration so :fn lambdas below can close over the var and
 ;; dereference it at validation time (after the def completes).
 (declare registry)
+
+(defn valid-style-map? [m]
+  (every? (fn [entry]
+            (m/validate ::style-map2-entry (vec entry)
+                        {:registry registry}))
+          m))
+
+(defn keyframe-percentage-re-find [x]
+  (re-find #"^100%$|^[0-9][0-9]?(?:\.[0-9]+)?%$" (name x)))
+
+(defn timeline-range-name+percentage [s]
+            (when-let [[nm pct] (split-pair-on-space s)]
+              (and (m/validate ::timeline-range-name nm)
+                   (m/validate ::keyframe-percentage pct))))
+
+(defn valid-at-rule [s]
+  (when (str/starts-with? s "@")
+    (let [end (or (str/index-of s " ")
+                  (count s))]
+      (when-> (subs s 1 end) 
+              defs/at-rules))))
 
 (def registry
   (mr/set-default-registry!
@@ -127,13 +175,20 @@
      ;; ## Schemas for css-selectors --------------------------------------------
      
      ::css-selector
-     [:and :string [:fn #(re-find css-selector-re %)]]
+     [:re css-selector-re]
 
 
      ;; ## Schemas for at-rule-selectors ----------------------------------------
      
-     ::at-selector
-     [:and :string [:fn #(re-find #"^@.+$" %)]]
+     ::at-rule-selector
+     [:re at-rule-selector-re]
+
+     ::at-rule-selector-strict
+     [:and
+      :string
+      [:fn {:desc            "A string that starts with a valid CSS at-rule name"
+            :must-start-with (mapv #(str "@" %) defs/at-rules)}
+       valid-at-rule]]
 
      ::keyframe-selector
      [:re {:examples ["@keyframes foo" "@keyframes foo-bar"]}
@@ -220,9 +275,6 @@
                  (re-find css-prop-stack-re (name %)))]
       [:fn #(not (m/validate ::bare-pseudo-class % {:registry registry}))]]
 
-     ::at-rule
-     [:and ::s|kw [:fn #(str/starts-with? (name %) "@")]]
-
      ::css-prop-for-style-attribute
      [:and ::s|kw
       [:fn #(re-find (re-pattern css-prop-for-style-attribute-re-base) (name %))]]
@@ -240,20 +292,38 @@
 
      ;; ## Schemas for keyframes ------------------------------------------------
      
+     ;; "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/timeline-range-name"
+     ::timeline-range-name
+     (named-enum
+      :cover         
+      :contain       
+      :entry         
+      :exit          
+      :entry-crossing
+      :exit-crossing 
+      :scroll)
+     
+
      ::keyframe-ident
-     [:enum :from :to "from" "to"]
+     (named-enum :from :to)
 
      ::keyframe-percentage
      [:and ::s|kw
-      [:fn #(re-find #"^100%$|^[0-9][0-9]?(?:\.[0-9]+)?%$" (name %))]]
+      [:fn {:examples [:69%  "42%"]} keyframe-percentage-re-find ]]
+
+     ::timeline-range-name+percentage
+     [:fn
+      {:examples ["cover 0%" "contain 69%"]}
+      timeline-range-name+percentage]
 
      ::keyframe-name
-     [:or ::keyframe-ident ::keyframe-percentage]
+     [:or
+      ::keyframe-ident
+      ::keyframe-percentage
+      ::timeline-range-name+percentage]
 
-     ;; should be vector
-     ::keyframe
-     [:tuple ::keyframe-name ::style-map2]
-
+     ::keyframe-map
+     [:map-of ::keyframe-name ::style-map2]
 
      ;; ## Schemas for style-maps -----------------------------------------------
      
@@ -261,13 +331,34 @@
      ;; Malli resolves registry keyword refs lazily, so this is safe.
      
      ::css-prop+css-value
-     [:tuple ::css-prop-standard-potential ::css-value]
+     [:tuple
+      {:desc     "Map-entry of css property + value"
+       :examples '[[:color :red]
+                   [:line-height 2.5]
+                   [:content "\"foo\""]
+                   [:border "1px solid black"]
+                   [:border [[:1px :solid :black]]]
+                   [:font-family ["Arial" "Helvetica" :sans-serif]]]}
+      ::css-prop-standard-potential
+      ::css-value]
 
      ::css-prop-stack+style-map
-     [:tuple ::css-prop-stack ::style-map2]
+     [:tuple
+      {:desc     "Map-entry of nested css selector + style map"
+       :examples [[:&p {:color :red}]
+                  [:.foo {:color :red}]
+                  ["& li:not(.bar)" {:color :blue}]]}
+      ::css-prop-stack 
+      ::style-map2]
 
      ::breakpoint+style-map
-     [:tuple ::breakpoint ::style-map2]
+     
+     [:tuple
+      {:desc     "Map-entry of media-query breakpoint keyword + style map"
+       :examples [[:media/xsm  {:font-size :14px}]
+                  [:media/xxl  {:font-size :36px}]]}
+      ::breakpoint
+      ::style-map2]
 
      ::style-map2-entry
      [:or
@@ -275,15 +366,21 @@
       ::css-prop-stack+style-map
       ::breakpoint+style-map]
 
+     ::style-map2-key
+     [:or
+      ::breakpoint
+      ::css-prop-stack
+      ::css-prop-standard-potential]
+
      ;; TODO - How to show / isolate bad kv or key or just value?
      ;; Maybe not use every? fn, instead use `:map-of`?
      ;; Look at kushi.css.schemas in OG kushi
      ::style-map2
-     [:and :map
-      [:fn #(every? (fn [entry]
-                      (m/validate ::style-map2-entry (vec entry)
-                                  {:registry registry}))
-                    %)]]
+     [:and 
+      
+      :map
+      [:fn valid-style-map?]]
+
 
      ::style-map-for-style-attribute
      [:map-of ::css-prop-for-style-attribute [:or ::css-value [:fn list?]]]
@@ -312,18 +409,43 @@
 
      ;; ## Schemas for args to `css-rule` --------------------------------------
      
-     ::maybe-ruleset-with-options
+
+     ;; most general
+     ::rule-like-with-options
      [:cat [:= 'css-rule] :map :string :map]
+
+     ::rule-like
+     [:cat [:= 'css-rule] :string :map]
+
+     ;; ruleset
+     ::maybe-ruleset-with-options
+     [:cat [:= 'css-rule] :map ::css-selector :map]
 
      ::ruleset-with-options
      [:cat [:= 'css-rule] :map ::css-selector ::style-map2]
 
-     ::maybe-keyframes-with-options
-     [:cat [:= 'css-rule] :map :string [:+ vector?]]
+     ::maybe-ruleset
+     [:cat [:= 'css-rule] ::css-selector :map]
 
-     ::keyframes-with-options
-     [:cat [:= 'css-rule] :map ::keyframe-selector [:+ ::keyframe]]
+     ::ruleset
+     [:cat [:= 'css-rule] ::css-selector ::style-map2]
 
+
+     ;; at-rules
+     ::maybe-at-rule-with-options
+     [:cat [:= 'css-rule] :map ::at-rule-selector [:or :map :string]]
+
+     ::at-rule-with-options
+     [:cat [:= 'css-rule] :map ::at-rule-selector-strict [:or :map :string]]
+
+     ;; at-rules
+     ::maybe-at-rule
+     [:cat [:= 'css-rule] ::at-rule-selector [:or :map :string]]
+
+     ::at-rule
+     [:cat [:= 'css-rule] ::at-rule-selector-strict [:or :map :string]]
+
+     ;; css-block (just the block with no selector)
      ::maybe-css-block-with-options
      [:cat [:= 'css-rule] :map :map]
 
@@ -336,39 +458,55 @@
      ::css-block
      [:cat [:= 'css-rule] ::style-map2]
 
-     ::maybe-ruleset
-     [:cat [:= 'css-rule] :string :map]
-
-     ::ruleset
-     [:cat [:= 'css-rule] ::css-selector ::style-map2]
-
-     ::maybe-keyframes
-     [:cat [:= 'css-rule] :string [:+ vector?]]
-
-     ::keyframes
-     [:cat [:= 'css-rule] ::keyframe-selector [:+ ::keyframe]]
-
 
      ;; ## Schemas for arg to signatures to macros -------------------------
      ;; Keep these synced (count and order)
-
+     
      ::css-args-schema
-     [:or
+     [:or ;; 
       ::ruleset
       ::ruleset-with-options
-      ::keyframes
-      ::keyframes-with-options
+      ::at-keyframes              
+      ::at-keyframes-with-options
+      ::at-rule              
+      ::at-rule-with-options
       ::css-block
       ::css-block-with-options]
 
      ::css-args-schema-loose
-     [:orn
-      [::ruleset                 ::maybe-ruleset]
-      [::ruleset-with-options    ::maybe-ruleset-with-options]
-      [::keyframes               ::maybe-keyframes]
-      [::keyframes-with-options  ::maybe-keyframes-with-options]
-      [::css-block               ::maybe-css-block]
-      [::css-block-with-options  ::maybe-css-block-with-options]]
+     [:orn ;; order matters - :at-rules need to come before ruleset
+      {:examples ['(css ".foo" {:color :red})
+                  '(css {:comment "my ruleset"} ".foo" {:&p {:color :black}})
+                  '(css "@layer foo" {.bar {:color :black} .baz {:margin :2px}})
+                  '(css "@layer foo" (css ".bar" {:color :black}) (css ".baz" {:margin :2px}))
+                  '(css "@keyframes fade" {:from {:opacity 0} :to {:opacity 0}})]}
+      [::ruleset                ::maybe-ruleset]
+      [::ruleset-with-options   ::maybe-ruleset-with-options]
+      [::at-rule                ::maybe-at-rule]
+      [::at-rule-with-options   ::maybe-at-rule-with-options]
+      [::css-block              ::maybe-css-block]
+      [::css-block-with-options ::maybe-css-block-with-options]]
+
+     ;; This is where you add more specific at-rules
+     ::css-args-at-rule-narrower
+     [:orn ;; order matters - :at-rules need to come last
+      [::at-keyframes              ::maybe-at-keyframes]
+      [::at-keyframes-with-options ::maybe-at-keyframes-with-options]
+      [::at-rule                   ::maybe-at-rule]
+      [::at-rule-with-options      ::maybe-at-rule-with-options]]
+
+     ;; ## @at-keyframes -------------------------------------------------------
+     ::maybe-at-keyframes
+     [:cat [:= 'css-rule] ::keyframe-selector :map]
+     
+     ::at-keyframes
+     [:cat [:= 'css-rule] ::keyframe-selector ::keyframe-map]
+
+     ::maybe-at-keyframes-with-options
+     [:cat [:= 'css-rule] ::keyframe-selector :map]
+     
+     ::at-keyframes-with-options
+     [:cat [:= 'css-rule] :map ::keyframe-selector ::keyframe-map]
 
 
      ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
@@ -386,8 +524,12 @@
      [:cat ::supplied-selector ::valid-sx-arg]})))
 
 
-(def css-sig-loose-parser
+(def css-args-schema-loose-parser
   (m/parser ::css-args-schema-loose {:registry registry}))
+
+(def css-args-at-rule-narrower-parser
+  (m/parser ::css-args-at-rule-narrower {:registry registry}))
+     
 
 (defn orn-ks [registry k]
   (->> (m/schema k {:registry registry})
@@ -405,15 +547,15 @@
                {}))
   )
 
+
 (def css-sig-validator
-  (!? (->> ::css-args-schema
-           (orn-ks registry)
-           (reduce (fn [m k] 
-                     (assoc m
-                            k
-                            (m/validator k {:registry registry})))
-                   {}))
-      ))
+  (->> ::css-args-schema
+       (orn-ks registry)
+       (reduce (fn [m k] 
+                 (assoc m
+                        k
+                        (m/validator k {:registry registry})))
+               {})))
 
 
 
@@ -495,3 +637,45 @@
     (mapv #(expand-form registry %) form)
 
     :else form))
+
+
+;; ;; We want to validate a map like:
+;; {12  "hello"
+;;  :z  42
+;;  "a" 1}
+
+;; ;; Schemas at the level of map-entry
+;; (def map-entry-schema
+;;   [:orn
+;;    [:foo [:tuple keyword? int?]]
+;;    [:bar [:tuple number? string?]]
+;;    [:baz [:tuple string? map?]]])
+
+;; ;; Works fine
+;; (m/validate map-entry-schema [12 "hello"]) ;=> true
+;; (m/validate map-entry-schema [:z 42])      ;=> true
+;; (m/validate map-entry-schema ["a" 1])      ;=> false
+
+
+;; ;; The problem: how to lift this to map level with explain support?
+
+;; ;; Option A:
+;; ;; :fn + every? — enforces pairing but explain gives no path
+;; ;; to bad entry - the path is to the whole map
+;; (def map-schema-a
+;;   [:and
+;;    :map
+;;    [:fn #(every? (fn [entry] (m/validate map-entry-schema (vec entry))) %)]])
+
+
+;; ;; Option B:
+;; ;; :map-of with :or — gives explain paths but loses pairing
+;; ;; enforcement, so would result in false positives
+;; (def map-schema-b
+;;   [:map-of
+;;    [:or :int :keyword :string]
+;;    [:or :string :int :map]])
+
+;; (m/validate map-schema-b {:12 "hello" :bar-key 42})     ;=> true
+;; (m/validate map-schema-b {:foo-key 42 :bar-key "oops"}) ;=> true ;; not actually true, pairing not enforced
+
