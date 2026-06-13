@@ -1260,18 +1260,15 @@
              (str/join "\n" coll)
              #"\n")))
 
-(defn layer [name & args]
-  (str "@layer " name
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
-
 (defn double-quoted-string [x]
   (and (string? x)
        (str/starts-with? x "\"")
        (str/ends-with? x "\"")))
+
+(defn maybe-wrap-in-double-quotes [s]
+  (when (and (string? s)
+             (not (double-quoted-string s)))
+    (str "\"" s "\"")))
 
 (defn- wrap-strings-in-cssfns [x]
   (if-let [css-fn (some-> x
@@ -1294,30 +1291,14 @@
         :else
         (postwalk wrap-strings-in-cssfns v)))
 
-(defn font-face [m]
-  (str "@font-face "
-       (css (reduce-kv 
-             (fn [m k v]
-               (assoc m k (wrap-font-face-string-values k v)))
-             {}
-             m))))
-
-(defn ^:public charset [s] s)
-
-
-(defn ^:public keyframes [s m]
-  (css (str "@keyframes " s) m))
-
-
 ;; -----------------------------------------------------------------------------
 ;; Statement at-rules
 ;; -----------------------------------------------------------------------------
 
+
 (defn ^:public at-import
-  ([url]
-   (str "@import " url ";"))
-  ([url conditions]
-   (str "@import " url " " conditions ";")))
+  ([s]
+   (str "@import " s ";")))
 
 ;; Tests
 (at-import "\"reset.css\"")
@@ -1326,37 +1307,49 @@
 (at-import "url(\"https://fonts.googleapis.com/css2?family=Inter\")")
 ;; => "@import url(\"https://fonts.googleapis.com/css2?family=Inter\");"
 
-(at-import "\"print.css\"" "print")
+(at-import "\"print.css\" print")
 ;; => "@import \"print.css\" print;"
 
-(at-import "\"utilities.css\"" "layer(utilities)")
+(at-import "\"utilities.css\" layer(utilities)")
 ;; => "@import \"utilities.css\" layer(utilities);"
 
-(at-import "\"framework.css\"" "layer(lib) supports(display: grid) screen")
+(at-import "\"framework.css\" layer(lib) supports(display: grid) screen")
 ;; => "@import \"framework.css\" layer(lib) supports(display: grid) screen;"
 
 
 (defn ^:public at-namespace
-  ([url]
-   (str "@namespace " url ";"))
-  ([prefix url]
-   (str "@namespace " prefix " " url ";")))
+  ([s]
+   (str "@namespace " s ";")))
 
 ;; Tests
 (at-namespace "url(http://www.w3.org/1999/xhtml)")
 ;; => "@namespace url(http://www.w3.org/1999/xhtml);"
 
-(at-namespace "svg" "url(http://www.w3.org/2000/svg)")
+(at-namespace "svg url(http://www.w3.org/2000/svg)")
 ;; => "@namespace svg url(http://www.w3.org/2000/svg);"
 
-(at-namespace "math" "url(http://www.w3.org/1998/Math/MathML)")
+(at-namespace "math url(http://www.w3.org/1998/Math/MathML)")
 ;; => "@namespace math url(http://www.w3.org/1998/Math/MathML);"
 
+
+(defn ^:public charset [s] s)
 
 
 ;; -----------------------------------------------------------------------------
 ;; Conditional block at-rules (nestable, wrap other rules)
 ;; -----------------------------------------------------------------------------
+
+(defn layer [name & args]
+  (str "@layer " name
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+;; Tests
+(!? {:print-with println} (layer "foo" [".foo" {:color :red}]))
+(!? {:print-with println} (layer "foo" (css ".foo" {:color :red})))
 
 (defn ^:public at-media [query & args]
   (str "@media " query
@@ -1373,9 +1366,16 @@
 (at-media "screen and (prefers-color-scheme: dark)"
   [":root" {:--bg "#1a1a1a" :--text "white"}])
 
-(at-media "print"
-  [".no-print" {:display "none"}]
-  ["body" {:font-size "12pt"}])
+(!? {:print-with println} 
+    (at-media "print"
+              (css ".no-print" {:display "none"})
+              (css "body" {:font-size "12pt"})))
+
+(!? {:print-with println} 
+    (at-media "print"
+              [".no-print" {:display "none"}]
+              ["body" {:font-size "12pt"}]))
+
 
 
 (defn ^:public at-supports [condition & args]
@@ -1398,7 +1398,24 @@
   [".card" {:container-type "inline-size"}])
 
 
-(defn ^:public at-container [prelude & args]
+(defn ^:public at-container
+  {:examples [{:desc  "With a <size-query>"
+               :forms '[[(at-container "(width > 400px)"
+                                       ["h2" {:font-size "1.5em"}])
+                         "@container (width > 400px) {
+                           h2 {
+                             font-size: 1.5em;
+                           }
+                         }"]]}
+              {:desc  "With an optional <container-name>"
+               :forms '[[(at-container "@container tall (height > 30rem)"
+                                       ["p" {:line-height 1.6}])
+                         "@container tall (height > 30rem) {
+                             p {
+                               line-height: 1.6;
+                             }
+                           }"]]}]}
+  [prelude & args]
   (str "@container " prelude
        " {\n  "
        (->> args
@@ -1406,24 +1423,24 @@
             (join+indent-strings "  "))
        "\n}"))
 
-;; Tests
-(at-container "(min-width: 400px)"
-  [".card-title" {:font-size "1.5rem"}])
-
-(at-container "sidebar (min-width: 300px)"
-  [".sidebar-content" {:padding "1rem"}])
-
-(at-container "style(--theme: dark)"
-  [".widget" {:background "#333"
-              :color      "white"}])
-
-
 ;; -----------------------------------------------------------------------------
 ;; Descriptor block at-rules (name + declaration map)
 ;; -----------------------------------------------------------------------------
 
-;; @font-face  — already implemented
-;; @keyframes  — already implemented
+
+(defn font-face 
+  {:schema [:map]}
+  [m]
+  (str "@font-face "
+       (css (reduce-kv 
+             (fn [m k v]
+               (assoc m k (wrap-font-face-string-values k v)))
+             {}
+             m))))
+
+(defn ^:public keyframes
+  [s m]
+  (css (str "@keyframes " s) m))
 
 
 (defn ^:public at-counter-style [name m]
@@ -1528,6 +1545,7 @@
 ;; -----------------------------------------------------------------------------
 ;; @scope, @starting-style (wrap nested rules)
 ;; -----------------------------------------------------------------------------
+
 
 (defn ^:public at-scope [prelude & args]
   (str "@scope " prelude
