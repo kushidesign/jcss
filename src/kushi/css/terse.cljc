@@ -1,4 +1,4 @@
-(ns kushi.css.shorthand
+(ns kushi.css.terse
   (:require 
    [clojure.string :as string]))
 

@@ -1,8 +1,12 @@
 (ns kushi.css.util
   (:require
+   [fireworks.core :refer [? !? ?> !?>]]
+   [fireworks.pp :refer [pprint]]
    [clojure.string :as str]
    [bling.core :refer [bling]]
-   [clojure.spec.alpha :as s]))
+   [clojure.spec.alpha :as s])
+  #?(:cljs
+     (:require-macros [kushi.css.util :refer [fallback-value]])))
 
 ;; Maybe these are better
 
@@ -190,8 +194,17 @@
                     "[$1=\"$2\"]")
     v))
 
+(defn collect [pred data]
+  (cond
+    (pred data)        [data]
+    (map? data)        (into [] (mapcat #(collect pred %) (vals data)))
+    (coll? data)       (into [] (mapcat #(collect pred %) data))
+    :else              []))
 
-;; TODO - create cssformat lib
+
+(defn spaces [n] (str/join (repeat n " ")))
+
+
 ;; -----------------------------------------------------------------------------
 ;; css beautification  
 ;; -----------------------------------------------------------------------------
@@ -254,8 +267,7 @@
     (let [color-kw  (get theme theme-key)
           ansi-code (get ansi-colors color-kw)]
       (if ansi-code
-        (bling [color-kw text])
-        #_(str ansi-code text (:reset ansi-colors))
+        (str ansi-code text (:reset ansi-colors))
         text))))
 
 (defn- make-indent
@@ -581,12 +593,182 @@
     ret))
 
 
-(defn collect [pred data]
-  (cond
-    (pred data)        [data]
-    (map? data)        (into [] (mapcat #(collect pred %) (vals data)))
-    (coll? data)       (into [] (mapcat #(collect pred %) data))
-    :else              []))
+
+;; TODO  - Move this somewhere else
+;; -----------------------------------------------------------------------------
+;; For generating fallback value from malli schema in function meta map
+;; -----------------------------------------------------------------------------
+
+;; CoDE FROM DOCSTRING LIB -----------------------------------------------------
+;; Maybe move this into bling.explain?
+
+(defn- dequote-vec [x]
+  (if (and (list? x)
+           (= (first x) 'quote))
+    (second x)
+    x))
+
+(defn- example-form->str [forms opts]
+  (str/join 
+   "\n"
+   (mapv (fn [[form result :as vc]]
+           (let [result 
+                 (if (= 2 (count vc)) 
+                   result
+                   ::result-unsupplied)]
+
+             (if (:hifi? opts)
+               ;; TODO - use hifi, when you get quoted lists working
+               (bling (-> form
+                          (pprint {:max-width 70})
+                          with-out-str)
+                      (when-not (= result ::result-unsupplied)
+                        (bling [:italic.dim.yellow ";; =>\n"]
+                               (-> result
+                                   (pprint {:max-width 70})
+                                   with-out-str))))
+               (str (-> form
+                        (pprint {:max-width 70})
+                        with-out-str)
+                    (when-not (= result ::result-unsupplied)
+                      (str ";; =>\n"
+                           (-> result
+                               (pprint {:max-width 24})
+                               with-out-str)))))))
+         (dequote-vec forms))))
 
 
-(defn spaces [n] (str/join (repeat n " ")))
+(defn- adjusted-indentation [s]
+  (let [re #"\n( +)"
+        n  (some->> s
+                    str
+                    (re-seq re)
+                    (group-by #(count (second %)))
+                    keys
+                    (apply min))
+        f  (fn [[a]] (str "\n" (subs a (inc n))))
+        s  (str/replace s re f)]
+    s))
+
+(defn- escape-escaped-double-quote [s]
+  (str/replace s #"\"" "\\\""))
+
+(defn- escape-escaped-backslashes [s]
+  (str/replace s #"\\" "\\\\\\\\"))
+
+(defn- desc->str [s]
+  (some-> s adjusted-indentation))
+
+(defn- example->md
+  ([example]
+   (example->md example nil))
+  ([example {:keys [markdown? hifi?]
+             :or   {markdown? true
+                    hifi?     false}
+             :as   opts}]
+   (let [{:keys [desc forms]} example
+         desc+forms?          (boolean (and desc forms))
+         no-doc?              (-> example meta :no-doc)]
+     (!? {:example    example
+          :no-doc?    no-doc?
+          :desc+form? desc+forms?})
+     (when-not no-doc?
+       (when desc+forms?
+         (str (when-not markdown? (bling  [:italic.dim.yellow (str ";; " (desc->str desc))]))
+              "\n"
+              (when markdown? "```clojure\n")
+              (if (string? forms)
+                ;; Example form (and maybe result) supplied as a potentially
+                ;; multi-line string
+                ;; E.g.
+                ;; "(callout {:type        :error   ; :warning, :info
+                ;; |          :label-theme :simple  ; :simple :marquee
+                ;; |         }
+                ;; |         (bling [:bold (str \"Line 1\" \"\\n\" \"Line 2\")]))"
+                (-> (str/join "\n" (str/split forms #"\n *\|"))
+                    escape-escaped-double-quote
+                    escape-escaped-backslashes)
+
+                ;; Example form(s) (and maybe corresponding result(s)) supplied
+                ;; as a vector or 1 or 2 element vectors
+                ;; E.g.
+                ;; [[(my-adder 1 2) 3]
+                ;;  [(my-adder 1 2 3) 6]]
+                (-> forms
+                    (example-form->str opts) 
+                    (str/replace #"\n$" "")))
+              (when markdown? "\n```")))))))
+
+;; CoDE FROM DOCSTRING LIB END -------------------------------------------------
+
+(defn- usage-examples
+  [selected-example-descriptions
+   examples]
+  ;; (? selected-example-descriptions)
+  ;; (? examples)
+  (let [examples
+        (if (nil? selected-example-descriptions)
+          examples
+          (some->> selected-example-descriptions
+                   (keep (fn [desc]
+                           (some #(when (= (:desc %) desc) %)
+                                 examples)))
+                   (when->> #(not (empty? %)))))]
+    (some->> examples
+             (when->> #(not (empty? %)))
+             ;; TODO - move this and supporting code to malli-explain ----------
+             ;; refactor back into docstring and share code
+             (keep #(example->md % {:markdown? false
+                                    :hifi?     true}))
+             (str/join "\n\n")
+             ;; ----------------------------------------------------------------
+             
+
+             (hash-map :usage-examples-body))))
+
+;; TODO - should this have a stub, for clojurescript prod?
+(defmacro ^:public ^:experimental fallback-value 
+  "Returns a fallback value if a function's supplied args are malformed, meaning
+   not validated with `malli.core/valid`.
+
+   Prints a warning with bling.explain/explain-malli.
+
+   First argument must be the function itself.
+   
+   Second argument must be a map with the following entries:
+   ```
+   [:args                ; <- collection of the args
+    :fallback-value      ; <- this will be returned if validation fails
+    :fallback-value-desc ; <- this will be used to annotate the `malli-explain` callout 
+    :examples]           ; <- `:examples` from metadata map, used for annotation in `malli-explain` callout
+   ```
+   
+   The `:fallback-value-desc` and `:examples` entries are optional.
+
+   The function must have a metadata map with a `:schema` entry, which must be
+   a valid Malli schema. Additional entries such as `:doc` and `:examples` are
+   optional but recommended."
+  [fn-sym {:keys                         [args fallback-value]
+           selected-example-descriptions :examples
+           :as                           fallback-opts}]
+  `(let [m#              (-> ~fn-sym var meta)
+         schema#         (:schema m#)
+         fn-ns#          (:ns m#)
+         fn-name#        (:name m#)
+         doc#            (:doc m#)
+         examples#       (:examples m#)
+         usage-examples# (usage-examples ~selected-example-descriptions
+                                         examples#)
+         fq-fn-name#     (str fn-ns# "/" fn-name#)]
+     
+     (when-not (bling.explain/explain-malli*
+                schema#
+                (list (quote ~fn-sym) ~@args)
+                (merge {:highlighted-problem-section-label (hifi (symbol fq-fn-name#))
+                        :docs-section-label                (str "Docs for " fq-fn-name# ":")
+                        :docs-section-body                 (str-ml doc#)
+                        :section-body-indentation          3
+                        :return-boolean?                   true}
+                       usage-examples#
+                       (dissoc ~fallback-opts :args :examples)))
+       ~fallback-value)))

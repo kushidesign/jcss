@@ -1,29 +1,28 @@
 ;; TODO
 
-;; lift out impl to shared function for both macro and runtime version
+
+;; Get wizard working
+
 
 ;; Test validation logic with `_` in `[data=\"foo_bar\"]`
 
 
-;; Questions for just straight validation (without "loose" gating):
-;; - Why is "Must satisfy" nil?
-;; - Why is Schema only a keyword? (related to registry?)
-;; - How to put custom error message in that schema (args profile) branch
+;; Move fallback-value macro out of util
+;; beautify css as separate lib
 
 
-;; Create separate project for multiplatform testing thing, run as some kind of task?
-
-
-;; Refactor warnings.
 ;; Refactor util namespace, don't need alot of that stuff.
 ;; Refactor hydrate and remove extras
-;; Fold defs, cssfn, media, and hydrated into main api namespace. Maybe util?
-;; Remove specs.cljc.
+;; Fold defs, cssfn, media, and hydrated into main css namespace. Maybe util?
+;; Remove specs.cljc. (only after you get shit working in regular kushi)
 ;; Lift remainder out of css so just jcss.api, jcss.schemas, jcss.terse, maybe jcss.util
 
 
 ;; Do some perf tests vs garden.
 ;; Identify places for performance gains.
+
+
+;; Create separate project for multiplatform testing thing, run as some kind of task?
 
 
 ;; Make workflow thing that watches project, scans project for use of stylesheet
@@ -32,36 +31,35 @@
 ;; - Does this require the analyzer thing to be working?
 
 
-
 ;; API:
 
 ;; stylesheet     (takes optional config map & and css/defcss calls)
 '(stylesheet
-  ".foo"
-  {:color :green}
+  {:out "file.css"}
+  (css ".foo" {:color :green})
 
-  "#other-selector"
-  (array-map
-   :.foo    :10px
-   :.height :200px))
+  (css "#other-selector"
+       (array-map
+        :.foo    :10px
+        :.height :200px)))
 
-;; defcss         (takes sel and & args, returns nil)
-;; css            (takes sel and & args, returns string)
-;; css-block    ? (takes & args, returns string)
+'(stylesheet
+  {:out "file.css"}
+  [".foo" {:color :green}]
 
-;; maybe just `css` takes `& args` and analyzes
-;; (css {:format false :output-to "foo.css"} ".bang" {...}) => writes file, returns nil 
-;; (css {:format false} ".bang" {...}) => returns string, full ruleset, no formatting 
-;; (css {:comment "blah blah"} ".bang" {...}) => returns string, full ruleset, with comment 
-;; (css ".bang" {...}) => returns string, full ruleset
-;; (css {...}) => returns string, no selector (just css block)
-;; (css "@keyframes foo" [...] [...]) => returns string, keyframes ruleset
+  ["#other-selector"
+   (array-map
+    :.foo    :10px
+    :.height :200px)]
 
+  (at/layer "sub-layer"
+            [".foo" {:color :red}]))
+
+;; defcss       macro  (takes sel and & args, returns nil)
+;; css          fn     (takes sel and & args, returns string)
+;; css-block    fn     (takes & args, returns string)
 ;; style          (for inline-styles that need a map, returns array map)
 ;; inline-style   (for inline-styles that need a string, returns string)
-
-
-
 
 
 ;; Road map phase two
@@ -112,42 +110,7 @@
 ;; `convert-symbols-to-css-vars` config option?  maybe not?  Only relevant in use-case world, or if so, use separate fn css-data.
 ;; Return AST from lightning?
 ;; Example with array-map - how to guarantee insertion order and bypass sorting - pass-through state to hydrate?
-;; Consider changing registry to NOT use namespaced keywords
 ;; You can pass a :registry option to m/validate, maybe `kushi.schemas/registry`
-
-;; What happens when you do:
-;; (css "@rule wtf"
-;;  (css "@rule wtf2"
-;;       {:color :blue})
-;;  (css "@rule wtf3"
-;;       {:color :orange}) )
-
-
-;; Add more granularity for css-rule:
-;; @charset
-;; @keyframes
-;; @font-face
-;; @layer, @supports, @container
-;; normal
-;; reference: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules
-
-;; @custom-media <extension-name> [<media-query-list> | true | false ];
-;; @custom-media --media-query-name (width < 1200px);
-;; @custom-media --media-query-name (width < 1200px), (orientation: portrait);
-
-;; TODO - support a str? function in name with layer() and supports() ?
-;; @import url;
-;; @import url layer;
-;; @import url layer(layer-name);
-;; @import url layer(layer-name) supports(supports-condition);
-;; @import url layer(layer-name) supports(supports-condition) list-of-media-queries;
-;; @import url layer(layer-name) list-of-media-queries;
-;; @import url supports(supports-condition);
-;; @import url supports(supports-condition) list-of-media-queries;
-;; @import url list-of-media-queries;
-
-
-;; Then use explain malli
 
 
 (ns kushi.css
@@ -162,7 +125,6 @@
    [fireworks.messaging]
    [fireworks.sample]
    [kushi.css.defs :as defs]
-   [kushi.css.hydrated :as hydrated]
    [kushi.css.schemas :as schemas]
    [kushi.css.util :as util :refer [beautify-css
                                     collect
@@ -170,7 +132,13 @@
                                     partition-by-pred
                                     printcss
                                     spaces
+                                    more-than-one? 
+                                    vec-of-vecs? 
+                                    when->>
                                     when->]]
+  ;;  [kushi.css.media :as media]
+   [kushi.css.terse :as shorthand]
+   [kushi.css.schemas :as schemas]
    [lasertag.core :as lasertag]
    [malli.core]
    [clojure.spec.alpha :as s]
@@ -187,6 +155,62 @@
 (def suppress-warnings-during-dev-for-testing-warnings? false)
 (def config {:convert-symbols-to-css-vars true})
 
+
+;; -----------------------------------------------------------------------------
+;; MEDIA
+;; -----------------------------------------------------------------------------
+(def default-kushi-responsive
+  [:xsm {:min-width :480px}
+   :sm {:min-width :640px}
+   :md {:min-width :768px}
+   :lg {:min-width :1024px}
+   :xl {:min-width :1280px}
+   :xxl {:min-width :1536px}])
+
+(defn media* [vc] (apply array-map vc))
+
+(def media (media* default-kushi-responsive))
+
+(def media-nsqkw
+  (apply array-map 
+         (reduce-kv (fn [acc k v]
+                      (conj acc
+                            (->> k
+                                 name 
+                                 (str "at-media/") 
+                                 keyword)
+                            v))
+                    [] 
+                    media)))
+
+(def media+ (merge media media-nsqkw))
+
+(def index-by-media-query
+  (into {}
+        (map-indexed (fn [i [k _]]
+                       [k i])
+                     media)))
+
+(def breakpoints (atom media))
+
+(defn m->hydrated-mq [m]
+  (let [[k v] (first m)]
+    (str "@media(" (name k) ": " (name v) ")")))
+
+(defn hydrated-breakpoints* [m]
+  (->> media
+       (mapv (fn [[_ m]]
+               (m->hydrated-mq m)))))
+
+(def hydrated-breakpoints
+  (atom (hydrated-breakpoints* media)))
+
+
+;; This is how the user resets the breakpoints
+(defn reset-breakpoints! [vc]
+  (let [m (media* vc)]
+    (reset! breakpoints m)
+    (reset! hydrated-breakpoints (hydrated-breakpoints* m))))
 
 
 ;; EEEEEEEEEEEEEEEEEEEEEE RRRRRRRRRRRRRRRRR    RRRRRRRRRRRRRRRRR   
@@ -211,6 +235,22 @@
 ;; -----------------------------------------------------------------------------
 
 ;; (declare ansi-colorized-css-block)
+
+;; TODO optimize for speed
+;; Maybe this is not needed if you can do post-write validation with lightningcss?
+(defn- bad-at-rule-name?
+  "Determines wheter user is trying to create an at-rule but supplied an at rule
+   without the leading @."
+  [sel]
+  (boolean
+   (and (string? sel)
+        (not (str/blank? sel))
+        (not (re-find #"^[\.\#\[\@\~\+\*]" sel))
+        (< 3 (count sel))
+        (re-find #"^[cfiklmnpsv]" (subs sel 0))
+        (->> (str/split sel #" ")
+             first
+             (contains? defs/at-rules)))))
 
 (defn- unwrap-quoted-symbol [x]
   (if (and (list? x)
@@ -396,140 +436,6 @@
    "\n\n"])
 
 
-(defn bad-style-map-warning
-  "Prints warning"
-  [{:keys [fname
-           invalid-args
-           &form]
-    :as m}]
-  (generic-warning
-   {:form
-    &form
-
-    :unwrap-quoted-symbols?
-    true
-
-    :header
-    (apply
-     bling
-     (concat [[:italic "Bad value for :style entry to "] fname ":"
-              "\n\n"]
-             (interpose "\n"
-                        (map (fn [arg]
-                               #_[:bold (unwrap-quoted-symbol arg)]
-                               (bling.hifi/hifi (unwrap-quoted-symbol arg)
-                                                {:margin-inline-start 4}))
-                             invalid-args))
-
-             ["\n\n"]
-             (when-let [[_ prop val]
-                        (when (-> invalid-args first keyword?)
-                          (re-find #"^([a-z]+)-(\$*[a-z0-9]+.*)"
-                                   (name (-> invalid-args first))))]
-               ["\n"
-                "\n"
-                "Did you mean "
-                [:bold (str ":" prop "--" val)]
-                "?"
-                "\n\n"])))
-    :body
-    (apply
-     bling
-     (concat
-      ["\n"
-       [:italic "The value of the :style entry should be valid stylemap or style string"]
-       "\n\n\n"
-       [:italic "The value of the :style entry is validated with:"]
-       "\n\n    "
-       (bling.hifi/hifi ::schemas/style-map-for-style-attribute)
-       "\n\n"]))}))
-
-
-(defn cssrule-args-warning
-  "Prints warning"
-  [{:keys [fname
-           invalid-args
-           &form]
-    :as m}]
-  (generic-warning
-   {:form
-    &form
-
-    :unwrap-quoted-symbols?
-    true
-
-    :header
-    (apply
-     bling
-     (concat ["Bad args to " [:italic fname] ":"
-              "\n  "]
-             (interpose "\n"
-                        (map (fn [arg]
-                               [:bold (str (unwrap-quoted-symbol arg))])
-                             invalid-args))
-
-             ["\n\n"]
-             (when-let [[_ prop val]
-                        (when (-> invalid-args first keyword?)
-                          (re-find #"^([a-z]+)-(\$*[a-z0-9]+.*)"
-                                   (name (-> invalid-args first))))]
-               ["\n"
-                "\n"
-                "Did you mean "
-                [:bold (str ":" prop "--" val)]
-                "?"
-                "\n\n"])))
-    :body
-    (let [spec-data nil]
-      (bling
-       [:p
-        [:br]
-        [:italic (if (contains? #{"kushi.core/css-rule"} fname)
-                   "All args beyond the first are validated with:"
-                   "All args are validated with:")]
-        [:br]
-        [:bold (str ::schemas/valid-sx-arg)]]
-
-       (when false
-         (bad-args-spec-details spec-data))
-
-       [:br]
-
-       [:p
-        [:italic "The bad arguments will be discarded, and"]
-        [:br]
-        [:italic "the following css ruleset will be created"]
-        [:br]
-        [:italic "from the remaining valid arguments:"]]
-
-      ;; remove and use new one
-      ;;  (ansi-colorized-css-block m)
-
-       )
-      #_(apply
-         bling
-         (concat
-          ["\n"
-           [:italic (if (contains? #{"kushi.core/css-rule"}
-                                   fname)
-                      "All args beyond the first are validated with:"
-                      "All args are validated with:")]
-           "\n  "
-           [:bold (str ::schemas/valid-sx-arg)]
-           "\n\n"]
-
-          (when false (bad-args-spec-details spec-data))
-
-          [[:italic "The bad arguments will be discarded, and"]
-           "\n"
-           [:italic "the following css ruleset will be created"]
-           "\n"
-           [:italic "from the remaining valid arguments:"]
-           "\n\n"]
-          (ansi-colorized-css-block m))))}))
-
-
-
 
 ;; -----------------------------------------------------------------------------
 ;; Utilities
@@ -569,6 +475,316 @@
 ;;           {}
 ;;           coll))
 
+;; TODO - would there ever be any quoted backticks in css val?
+(defn str+ [s]
+  (if (str/index-of s "`")
+    (-> s
+        (str/replace schemas/css-custom-property-re
+                        "var(--$1)")
+        (str/replace schemas/runtime-var-re
+                        "var(--_$1)"))
+    s))
+
+
+(defn as-str [x]
+  (str (if (or (keyword? x) (symbol? x)) (name x) x)))
+
+(defn hydrated-css-var-fallback [s]
+  (when s
+    (str ", "
+         (if (str/starts-with? s "$")
+           (str "var(--" (subs s 1) ")")
+           s))))
+
+(defn hydrated-css-var-with-fallbacks [s]
+  (let [[a b c]
+        (take 3 (str/split s #"\|\|"))]
+    (str "var(--"
+         (subs a 1)
+         (hydrated-css-var-fallback b)
+         (hydrated-css-var-fallback c)
+         ")")))
+
+(defn hydrated-css-var [s]
+  (let [css-comma-separated-coll
+        (-> s
+            (str/replace #"\|\|" "____*DOUBLE-BAR*____")
+            (str/split #"\|")
+            (->> (map #(str/replace % #"____\*DOUBLE-BAR\*____" "||"))))
+
+        ret
+        (->> css-comma-separated-coll
+             (map
+              (fn [s]
+                (map #(if (str/starts-with? % "$")
+                        (hydrated-css-var-with-fallbacks %)
+                        %)
+                     (str/split s #":"))))
+             (map #(str/join " " %))
+             (str/join ", "))]
+    ret))
+
+(defn runtime-vars-hydrated [v]
+  (let [runtime-vars-hydrated (str+ v)
+        ret                   (hydrated-css-var runtime-vars-hydrated)]
+    ret))
+
+
+;; Should this be multi-arity so we can do `(hydrated-val :1px:solid:red)` ?
+(defn hydrated-val
+  "For hydrating values that are potentially shorthand or cssvars."
+  [p v]
+  (let [v (as-str v)
+        p (as-str p)]
+    (if-let [m (and (not (re-find #"[-: ]" v))
+                    (get-in shorthand/shorthand-syntax
+                            [:enums p]))]
+      (get m v (runtime-vars-hydrated v))
+      (runtime-vars-hydrated v))))
+
+
+(defn hydrated-prop
+  [v]
+  (let [s (name v)
+        m      shorthand/shorthand-syntax]
+    (if (and (not (str/index-of s "-"))
+             (<= (count s) (:max-shorthand-len m)))
+      (or (get-in m [1 s])
+          (get-in m [2 s])
+          (get-in m [3 s])
+          s)
+      s)))
+
+(defn- unknown-breakpoint-warning [prop]
+  (callout {:type          :warning
+            :label-theme   :marquee
+            :border-weight :bold
+            :padding-top   1}
+           (bling [:p
+                   [:italic "Unknown breakpoint:"]
+                   [:br]
+                   (bling.core/with-ascii-underline
+                     (bling [:bold.red prop])
+                     {:line-index            0
+                      :text-decoration-color :red})]
+                  [:italic "Must be one of:"]
+                  [:br]
+                  (hifi (->> media
+                             keys
+                             (mapv #(->> %
+                                         name
+                                         (str "media/")
+                                         keyword))
+                             (into #{}))))))
+
+(defn hydrated-prop2 [prop]
+  (str/replace
+   (if (schemas/valid? ::schemas/breakpoint prop)
+     (if-let [m (get media
+                     (keyword
+                      (name (if (string? prop)
+                              (keyword prop)
+                              prop))))]
+       (m->hydrated-mq m)
+       (do (unknown-breakpoint-warning prop)
+           "@media not all"))
+     (-> prop name hydrated-prop))
+   #"_"
+   " "))
+
+(defn- hydrate-vector-values [prop v]
+  (cond
+    (schemas/valid? ::schemas/vector-of-scalars v)
+    [prop (str/join ", " v)]))
+
+(defn hydrate-vectors-containing-css-value-vectors
+  "For hydrating values represented as nested vectors.
+   ```clojure
+   [:box-shadow  [[:2px (calc '(+ :2px :3px)) 0 (oklch :30% 0.3 44 0.8)]
+                  [:2px :4px 0 :blue]]]
+   ; =>
+   [:box-shadow
+    [\"2px calc((2px + 3px)) 0 oklch(30% 0.3 44 / 0.8)\"
+     \"2px 4px 0 blue\"]]
+   ```"
+  [x]
+  (if-let [[prop v] (some-> x
+                            (when-> vector?)
+                            (when-> #(= (count %) 2)))]
+    (if (and (or (string? prop) (keyword? prop))
+             (schemas/valid? ::schemas/vector-containing-css-value-vectors v))
+      [prop
+       (mapv #(if (vector? %)
+                (let [children->strs
+                      (mapv (fn [x] (hydrated-val prop x)) %)]
+                  (str/join " " children->strs))
+                %)
+             v)]
+      x)
+    x))
+
+
+(defn hydrate-layered-values [x]
+  (if-let [[prop v] (some-> x
+                            (when-> vector?)
+                            (when-> #(= (count %) 2)))]
+    (if (and (or (string? prop) (keyword? prop))
+             (vector? v))
+      (or (hydrate-vector-values prop v)
+          x)
+      x)
+    x))
+
+(defn- cssfn? [x]
+  (schemas/valid? ::schemas/cssfn x))
+
+(defn- quoted-cssfn? [x]
+  (schemas/valid? ::schemas/quoted-cssfn-list x))
+
+(defn- normalized-css-fn-seq*
+  "If cssfn list is a Cons like `(quote (calc (+ 1 2)))`, it gets converted to
+   `(calc (+ 1 2))`"
+  [v]
+  (if (schemas/valid? ::schemas/quoted-cssfn-list v)
+    (second v)
+    v))
+
+(defn- cssfn-arg [x]
+  (if (vector? x)
+    (str/join " " (mapv cssfn-arg x))
+    (-> x as-str symbol)))
+
+(defn hydrated-cssfn
+  "For hydrating values represented as nested vectors.
+
+   ```clojure
+   ;; arithmetic functions like calc, clamp, min, max convert to infix
+   '(calc (+ :2px :3px))
+   ; =>
+   \"calc(2px + 3px)\"
+
+   ;; Most css fns use comma-separated values, but some of those values are
+   ;; space-separated
+   '(linear-gradient :45deg [:red :15%] [:white :33% :66%] :green)
+   =>
+   \"linear-gradient-walk(45deg, red 15%, white 33%, green)\"
+
+   ;; Filter functions don't use comma separated vals!
+   '(drop-shadow [:4px :2px :3px :black])
+   ; =>
+   \"drop-shadow(4px 2px 3px black)\"
+   ```"
+  [x]
+  (if (cssfn? x)
+    (let [[cssfn-sym & args :as form] x]
+      (cond
+        ;; Arithmetic ops needs to be converted to infix
+        (contains? '#{+ - * /} cssfn-sym)
+        (->> args
+             (mapv cssfn-arg)
+             (interpose cssfn-sym)
+             pr-str)
+
+        ;; Does not need to be wrapped in "()", and always take single,
+        ;; first arg, which should be a css arithmetic fn like '(+ 1 3)
+        (contains? '#{calc abs} cssfn-sym)
+        (str cssfn-sym (first args))
+
+        ;; Take more than one expression and uses space syntax
+        (contains? '#{'rgb rgba hsl hsla hwb lab lch oklab oklch color drop-shadow}
+                   cssfn-sym)
+        (str cssfn-sym "(" (str/join " " (mapv cssfn-arg args)) ")")
+
+        :else
+        (str cssfn-sym "(" (str/join ", " (mapv cssfn-arg args)) ")"))
+
+      #_(if-let [f (resolve-css-fn cssfn-sym)]
+          (apply f args)
+          #_(cond
+              ;; TODO - which other fn need this kind of walk?
+              ;; box-shadow? text-shadow?
+              (= f #'kushi.cssfn/css-linear-gradient)
+              (apply f (walk/postwalk (partial linear-gradient-walk fallback) args))
+              :else
+              (apply f args))
+          (apply kushi.cssfn/css-fn
+                 (mapv (partial hydrated-val nil) x))))
+    x))
+
+(defn dequote-cssfn [x]
+  (if (quoted-cssfn? x)
+    (normalized-css-fn-seq* x)
+    x))
+
+(defn kw->cssvar [x]
+  (some->> x
+           (when->> keyword?)
+           name
+           (re-find #"^\$\S+")))
+
+(defn hydrated-css-var2 [x]
+  (or (some->> x kw->cssvar hydrated-css-var)
+      x))
+
+(defn- sorted-lvfha [coll]
+  (into []
+        (sort-by #(->> % 
+                       first
+                       (get defs/lvfha-pseudos-order-strs))
+                 coll)))
+
+(defn- sorted-other [coll]
+  (into []
+        (sort-by #(->> % first)
+                 coll)))
+
+(defn- sorted-nested [coll]
+  (into []
+        (sort-by #(->> % first)
+                 coll)))
+
+(defn- sorted-mqs [coll]
+  (sort-by (fn [[k]]
+             (first 
+              (keep-indexed (fn [i x] (when (= x k) i))
+                            @hydrated-breakpoints)))
+           coll))
+
+(defn- with-ordered-bits [x]
+  (or (and (vec-of-vecs? x)
+           (more-than-one? x)
+           (let [coll
+                 (schemas/parse ::schemas/vectorized-style-map-with-reorderables x)
+
+                 {:keys [other nested supports lvfha media]}
+                 (reduce (fn [m [k x]]
+                           (assoc m k (-> m k (conj x))))
+                         {:other    []
+                          :nested   []
+                          :supports []
+                          :lvfha    []
+                          :media    []}
+                         coll)
+
+                 ret 
+                 (into []
+                       (concat (some-> other seq sorted-other)
+                               (some-> nested seq sorted-nested)
+                               (some-> lvfha seq sorted-lvfha)
+                               (some-> media seq sorted-mqs)
+                               supports))]
+             (!? x)
+             (!? ret)))
+      x))
+
+(defn hydrated-stacks [flattened-to-vecs]
+  (->> flattened-to-vecs
+       ;;  (prewalk hydrated-stacks3)
+       distinct
+       vec
+       (postwalk with-ordered-bits)))
+
+
 (defn- pre-hydrated
   "This is for dealing with values that might be:
    - css vars like `$foo||10px`
@@ -578,44 +794,26 @@
    
    Each of the above needs to be handled in the order of the ->> macro."
   [coll]
+  ;; TODO - maybe use cond-> and do index-of on each to save time - do perf test
+  ;;      - Or maybe on initial postwalk you can collect instances and skip
   (->> coll
-       (postwalk hydrated/hydrated-css-var2) ;; Could this one be done at later stage?
-       (prewalk hydrated/dequote-cssfn)
-       (postwalk hydrated/hydrated-cssfn)
-       (postwalk hydrated/hydrate-vectors-containing-css-value-vectors)
-       (postwalk hydrated/hydrate-layered-values)))
+       ;; ":$"
+       (postwalk hydrated-css-var2) ;; Could this one be done at later stage?
+       ;; ":$"
+       (prewalk dequote-cssfn)
+       (postwalk hydrated-cssfn)
+       (postwalk hydrate-vectors-containing-css-value-vectors)
+       (postwalk hydrate-layered-values)))
 
 (defn- hydrate-css-prop+val [x]
   (if (map-entry? x)
     (let [[prop val] x
-          hp         (hydrated/hydrated-prop2 prop)
+          hp         (hydrated-prop2 prop)
           val        (if (map? val)
                        val
-                       (hydrated/hydrated-val hp val))]
+                       (hydrated-val hp val))]
       [hp val])
     x))
-
-;; (defn vector-of-style-maps [coll]
-;;   (reduce 
-;;    (fn [acc vc]
-;;      (conj acc 
-;;            (->> vc
-;;                 (apply hash-map)
-;;                 :style-map
-;;                 pre-hydrated
-;;                 (postwalk hydrate-css-prop+val
-;;                  #_(fn [x] 
-;;                             (if (map-entry? x)
-;;                               (let [[prop val] x
-;;                                     hp         (hydrated/hydrated-prop2 prop)
-;;                                     val        (if (map? val)
-;;                                                  val
-;;                                                  (hydrated/hydrated-val hp val))]
-;;                                 [hp val])
-;;                               x))
-;;                  ))))
-;;    []
-;;    coll))
 
 (defn- map->vec [v]
   (if (map? v) (into [] v) v))
@@ -627,25 +825,6 @@
            (apply concat)
            (apply conj [])
            (postwalk map->vec)))
-
-;; (defn vectorized*
-;;   [coll]
-;;   (let [
-;;         vectorized           (->> coll
-;;                                   pre-hydrated
-;;                                   (postwalk hydrate-css-prop+val)
-;;                                   vector
-;;                                   top-level-maps->vecs)]
-
-;;     (!? (keyed [coll
-;;                 ;; conformed-map 
-;;                 vectorized]))              
-
-;;     #_{
-;;      ;;  :conformed-map conformed-map
-;;      :vectorized vectorized2}
-;;     vectorized
-;;     ))
 
 
 ;;         GGGGGGGGGGGGGRRRRRRRRRRRRRRRRR   PPPPPPPPPPPPPPPPP   
@@ -667,122 +846,6 @@
 ;; -----------------------------------------------------------------------------
 ;; Grouping
 ;; -----------------------------------------------------------------------------
-
-#_(defn- sel-and-vec-of-vecs?2 [x]
-    (boolean (and (vector? x)
-                  (string? (nth x 0 nil))
-                  (vec-of-vecs? (nth x 1 nil)))))
-
-#_(defn- dupe-reduce [grouped]
-    (reduce-kv (fn [acc k v]
-                 (->> v
-                      (reduce (fn [acc [_ vc]] (apply conj acc vc)) [])
-                      (vector k)
-                      (conj acc)))
-               []
-               grouped))
-
-#_(defn- lvfha-sorted* [coll]
-    (into []
-          (sort-by #(->> %
-                         first
-                         (get defs/lvfha-pseudos-order-strs))
-                   coll)))
-
-#_(defn- feature-query-sorted* [coll]
-    (let [[fq others]
-          (partition-by-pred
-           #(re-find #"^\@[a-z]" (some-> % (nth 0) name))
-           coll)]
-      (if (seq fq)
-        (into [] (concat others fq))
-        coll)))
-
-
-;; Sorts lvfha and feature queries such as @supports
-#_(defn- lvfha-order [coll all-nested-sels]
-    (if (some #(contains? defs/lvfha-pseudos-strs %) all-nested-sels)
-      (-> coll
-          lvfha-sorted*
-          feature-query-sorted*)
-      coll))
-
-
-#_(defn- group-shared*
-    "Groups things for nesting.
-   Postions css properties in front of other selector bits.
-   Pseudo-classes are ordered according to defs/lvfha-pseudos-order."
-    ;; TODO - make pseudo-ordering override-able.
-    [v all-nested-sels dupe-nested-sels]
-
-    (let [        ;; debug?
-          ;; (= v [:a :b])
-
-          ;; If there are any duplicate selectors, partition them from others
-          [dupe-vecs others]
-          (partition-by-pred #(contains? dupe-nested-sels (nth % 0 nil)) v)
-
-          ;; Partition nested and non-nested
-          [others-nested others2]
-          (partition-by-pred sel-and-vec-of-vecs?2 others)
-
-          ;; Order nested and non-nested
-          others
-          (apply conj others2 others-nested)
-
-          ;; Potentially group and reduce duplicates
-          grouped-dupes
-          (some->> dupe-vecs (group-by first) dupe-reduce)
-
-          ;; Create new vec-of-vecs with non-dupes and grouped dupes
-          ret*
-          (!? 'ret* (apply conj others grouped-dupes))
-
-          ;; Determine if there are selectors with lvfha pseudoclasses
-          ;; Optionally resort based on selectors with lvfha pseudoclasses
-          ret (lvfha-order ret* all-nested-sels)]
-
-      #_(when debug? (? (keyed [dupe-nested-sels
-                                dupe-vecs
-                                others
-                                grouped-dupes
-                                ;; ret*
-                                ;; ret
-                                ])))
-      ret))
-
-#_(defn- order-nested-rules
-    [v all-nested-sels nested-rules]
-    (let [all-nested-sels (into #{} all-nested-sels)
-          non-nested      (filter #(not (contains? all-nested-sels
-                                                   (nth % 0 nil)))
-                                  v)
-          ret*            (into [] (concat non-nested nested-rules))]
-      (lvfha-order ret* all-nested-sels)))
-
-
-#_(defn- group-shared
-    [v]
-    (let [debug? false #_(= v [:a :b])]
-      (if-let [nested-rules (seq (filter sel-and-vec-of-vecs?2 v))]
-        (let [all-nested-sels  (map first nested-rules)]
-          ;;  (when debug? (!? all-nested-sels))
-          ;;  (when debug? (!? (more-than-one? nested-rules)))
-          #_(println "\n\n------------------------------")
-          (if (more-than-one? nested-rules)
-            (let [dupe-nested-sels (->> all-nested-sels
-                                        frequencies
-                                        (keep (fn [[sel n]] (when (> n 1) sel)))
-                                        (into #{}))]
-              ;; (when debug? (!? dupe-nested-sels))
-              (if (seq dupe-nested-sels)
-                (group-shared* v all-nested-sels dupe-nested-sels)
-                (order-nested-rules v all-nested-sels nested-rules)))
-            (order-nested-rules v all-nested-sels nested-rules)))
-
-        (if (string? v)
-          (util/double-quote-data-attr-selector-values v)
-          v))))
 
 (defn- css-block-str
   "Reduces nested vector representation of css-block into valid, potentially
@@ -812,20 +875,6 @@
     ""
     coll)))
 
-;; (defn grouped-css-declarations [stylemap]
-;;   (!? 'grouped-css-declarations
-;;       (->> stylemap
-;;            pre-hydrated
-;;            (postwalk hydrate-css-prop+val)
-;;            vector
-;;            top-level-maps->vecs
-;;            hydrated/hydrated-stacks
-;;            ;;  (!? 'hydrated)
-;;            ;;  (prewalk group-shared)
-;;            ;;  (!? 'grouped)
-;;            )))
-
-
 (defn css-block* [x]
   (if (string? x)
     x
@@ -835,67 +884,9 @@
                (postwalk hydrate-css-prop+val)
                vector
                top-level-maps->vecs
-               hydrated/hydrated-stacks
-               ;;  (!? 'hydrated)
-               ;;  (prewalk group-shared)
-               ;;  (!? 'grouped)
+               hydrated-stacks
                )]
       (str "{\n" (css-block-str grouped-css-declarations) "}"))))
-
-
-(defn nested-css-block
-  "Returns a potentially nested block of css"
-  [args &form &env fname sel]
-  (? :- args)
-  (let [;; {:keys [conformed-args invalid-args]}
-        ;; (schemas/conformed-args args)
-
-        ret
-        (some->> args
-                 first
-                 css-block*)]
-    #_(keyed [args &form &env fname sel conformed-args invalid-args])
-    #_(when (seq invalid-args)
-        ;; (spec/explain ::specs/sx-args args)
-        (cssrule-args-warning
-         {:fname             fname
-          :args              args
-          :invalid-args      invalid-args
-          :&form             &form
-          :&env              &env
-          :block             ret
-          :display-selector? true
-          :sel               sel}))
-    ret))
-
-#_(defn nested-css-block2
-    "Returns a potentially nested block of css"
-    [{:keys [sel stylemap opts &form &env] :as m}]
-    ;; clean opts here and issue warning about bad opts
-    ;; clean map here and issue warning about bad args
-    (let [{:keys [conformed-args invalid-args]}
-          (schemas/conformed-args [stylemap])
-
-
-          ;; TODO - FIX HERE
-          ret
-          (some->> conformed-args
-                   grouped-css-declarations
-                   css-block*)]
-      #_(keyed [args &form &env fname sel conformed-args invalid-args])
-      #_(when (seq invalid-args)
-          ;; (spec/explain ::specs/sx-args args)
-          (cssrule-args-warning
-           {:fname             fname
-            :args              args
-            :invalid-args      invalid-args
-            :&form             &form
-            :&env              &env
-            :block             ret
-            :display-selector? true
-            :sel               sel}))
-      ret))
-
 
 
 ;;                AAA               PPPPPPPPPPPPPPPPP   IIIIIIIIII
@@ -919,126 +910,8 @@
 ;; -----------------------------------------------------------------------------
 
 
-(defn double-nested-rule [nm blocks]
-  (str nm
-       " {\n"
-       (str/replace (str "  " (str/join "\n" blocks)) #"\n" "\n  ")
-       "\n}"))
-
-(defn double-nested-blocks [blocks]
-  (str " {\n"
-       (str/replace (str "  " (str/join "\n" blocks)) #"\n" "\n  ")
-       "\n}"))
-
-;; TODO optimize for speed
-;; Maybe this is not needed if you can do post-write validation with lightningcss?
-(defn- bad-at-rule-name?
-  "Determines wheter user is trying to create an at-rule but supplied an at rule
-   without the leading @."
-  [sel]
-  (boolean
-   (and (string? sel)
-        (not (str/blank? sel))
-        (not (re-find #"^[\.\#\[\@\~\+\*]" sel))
-        (< 3 (count sel))
-        (re-find #"^[cfiklmnpsv]" (subs sel 0))
-        (->> (str/split sel #" ")
-             first
-             (contains? defs/at-rules)))))
 
 
-#_(defn css-rule* [sel args &form &env]
-  ;; Check if user supplied bad at-rule name, forgetting a leading "@".
-  #_(when true #_(= sel ".colorway-neutral")
-          (? :pp args #_(-> args first keys)))
-
-  (try (let [sel   (if (string? sel)
-                     (util/double-quote-data-attr-selector-values sel)
-                     sel)
-             fname (or (when-let [sym (nth &form 0 nil)]
-                         (when (contains? '#{sx defcss} sym)
-                           (str "kushi.core/" sym)))
-                       "kushi.core/css-rule")]
-
-         (!? (keyed [sel fname]))
-         (if (bad-at-rule-name? sel)
-
-           (bad-at-rule-name-warning sel &form)
-
-           (if (schemas/valid? ::schemas/at-selector sel)
-
-             ;; CSS at-rule -----------------------------------------------
-             (let [f     (fn [sel args]
-                           (str sel
-                                " "
-                                (nested-css-block args
-                                                  &form
-                                                  &env
-                                                  fname
-                                                  sel)))]
-               (cond
-                 ;; @ keyframes ---------------------------
-                 (str/starts-with? sel "@keyframes")
-                 (if-not (schemas/valid? ::schemas/keyframe-selector sel)
-                   (bad-at-keyframes-name-warning sel &form)
-                   (let [[vecs bad-vecs] (partition-by-pred #(schemas/valid? ::schemas/keyframe %) args)]
-                     (if (seq bad-vecs)
-                       (bad-at-rule-arg-warning bad-vecs &form)
-                       (let [blocks (for [[nested-sel m] vecs]
-                                      (f (name nested-sel) [m]))]
-                         (double-nested-rule sel blocks)))))
-
-                 ;; @ layers ------------------------------
-                 ;; TODO make work with @layer to define multiple rules
-                 ;; TODO - share with kushi.css.build.analyze
-                 (str/starts-with? sel "@layer")
-                 (if-not (schemas/valid? ::schemas/layer-selector sel)
-                   (bad-at-layer-name-warning sel &form)
-                   (let [[_ layer & sel-bits]
-                         (str/split sel #"[\t\n\r\s]+")]
-                     (str "@layer " layer " {\n  "
-                          (str/replace (f (str/join " " sel-bits) args)
-                                       #"\n"
-                                       "\n  ")
-                          "\n}")))
-
-                 ;; CSS at-rule with nested css rules ------
-                 ;; TODO
-                 ;;  - created ::nested-css-rule spec
-                 ;;  - then use partition-by-pred to remove bad ones and warn
-                 (every? #(and (list? %) (= (first %) 'css-rule)) args)
-                 (let [blocks (for [[_ nested-sel & style-args] args]
-                                (f nested-sel style-args))]
-                   (double-nested-rule sel blocks))
-
-                 ;; @ CSS rule with no nested rules --------
-                 :else
-                 (do (f sel args))))
-
-             ;; Normal css-rule -------------------------------------------
-             (if-not (schemas/valid? ::schemas/css-selector sel)
-               (do
-                 (explain-malli [:and
-                                 :string
-                                 [:fn #(re-find schemas/css-selector-re %)]]
-                                sel
-                                (meta &form))
-
-                 (rule-selector-warning (if (map? sel)
-                                          (:selector sel)
-                                          sel)
-                                        &form))
-
-               (let [sel (if (map? sel) (:selector sel) sel)]
-                 (when-let [css-str (nested-css-block args
-                                                      &form
-                                                      &env
-                                                      fname
-                                                      sel)]
-                   (str sel " " css-str)))))))
-       (catch #?(:cljs js/Object :clj Throwable)
-              e
-         (println e))))
 
 (defn normalized-args* [k args]
   (let [[a b c] args]
@@ -1100,7 +973,60 @@
                 :key)
         k)))
 
-(defn- bad-style-map-entries [k2 &form args]
+#_(defn walk-validate
+  "Walk `m` recursively, validating every map entry against `schema`.
+   Returns {:new-style-map <cleaned-map> :bad-entries* <vector-of-[k v]-pairs>}.
+
+   For every map entry [k v]:
+   - passes validation           → keep;          descend if v is a map
+   - fails validation, v is map  → collect entry; descend (don't strip)
+   - fails validation, v is leaf → collect entry; strip from result"
+  [schema m]
+  (let [validate (m/validator schema)
+        evicted  (volatile! [])]
+    (letfn [(walk [node]
+              (if-not (map? node)
+                node
+                (reduce-kv
+                 (fn [acc k v]
+                   (if (validate [k v])
+                     (assoc acc k (if (map? v) (walk v) v))
+                     (do (vswap! evicted conj [k v])
+                         (if (map? v)
+                           (assoc acc k (walk v))
+                           acc))))
+                 {}
+                 node)))]
+      {:new-style-map (walk m)
+       :bad-entries*  @evicted})))
+
+(defn walk-validate
+  "Walk `m` recursively, validating every map entry with `entry-valid?`.
+   Returns {:result <cleaned-map> :evicted <vector-of-[k v]-pairs>}.
+
+   For every map entry [k v]:
+   - entry-valid? passes        → keep; descend if strip-valid? passes
+   - entry-valid? fails         → collect entry; descend if strip-valid? passes, else strip"
+  [entry-valid? strip-valid? m]
+  (let [evicted (volatile! [])]
+    (letfn [(walk [node]
+              (if-not (map? node)
+                node
+                (reduce-kv
+                 (fn [acc k v]
+                   (if (entry-valid? [k v])
+                     (assoc acc k (if (strip-valid? [k v]) (walk v) v))
+                     (do (vswap! evicted conj [k v])
+                         (if (strip-valid? [k v])
+                           (assoc acc k (walk v))
+                           acc))))
+                 {}
+                 node)))]
+      {:new-style-map (walk m)
+       :bad-entries*  @evicted})))
+
+
+(defn- bad-entries [k2 &form]
   (let [bad-style-map 
         (->> &form
              (m/explain (m/schema k2))
@@ -1113,145 +1039,115 @@
                               (= [:fn kushi.css.schemas/valid-style-map?])))
                       (->> % :in vec (get-in (vec &form))))))
 
-        bad-entries*
-        (reduce-kv 
-         (fn [vc k v]
-           (if-not (m/validate ::schemas/style-map2-entry [k v])
-             (conj vc [k v])
-             vc))
-         []
-         bad-style-map)
+        {:keys [new-style-map bad-entries*]} 
+        (walk-validate (m/validator ::schemas/style-map2-entry)
+                       schemas/maybe-entry-with-style-map-value-validator
+                       bad-style-map)
 
-        bad-entries   
-        (mapv 
-         (fn [vc]
-           (hifi vc
-                 {:display-metadata? false
-                  :find              {:path  []
-                                      :class :highlight-error}}))
-         bad-entries*)
+        bad-entries
+        (some->> bad-entries* 
+                 seq
+                 (reduce
+                  (fn [acc vc]
+                    (if-not (schemas/maybe-entry-with-style-map-value-validator vc)
+                      (conj acc
+                            (hifi (let [[k v] vc]
+                                    [k (if (map? v)
+                                         {(symbol "") (symbol "... ")} 
+                                         v)])
+                                  {:display-metadata? false
+                                   :find              {:path  []
+                                                       :class :highlight-error}}))
+                      acc))
+                  []))]
+    (when bad-entries
+      (keyed [bad-entries new-style-map]))))
 
-        new-style-map
-        (apply dissoc bad-style-map (mapv first bad-entries*))
+(defn- map-entry-specs 
+  "Collects and formats all the relevant subforms within the map-entry schema,
+   for display via explain-malli."
+  []
+  (str/join
+   "\n\n"
+   (mapv (fn [%]
+           (hifi  
+            %
+            {:truncate? false
+             :find      {:pred  #(contains? bling.explain/malli-schema-kw-tags %)
+                         :style {:font-weight :bold}}}))
+         (collect 
+          (m/validator [:map [:desc :string] [:examples [:vector any?]]])
+          (schemas/expand-form schemas/registry ::schemas/style-map2-entry)))))
 
-        conclusion-section-body
-        (when (seq bad-entries)
+(defn- bad-style-map-entries [k2 &form args]
+  (when-let [{:keys [new-style-map bad-entries]} (bad-entries k2 &form)]
+    (let [conclusion-section-body
           (bling [:p (str/join "\n\n" bad-entries)]
                  [:br]
+                 (when (< 1 (count bad-entries))
+                   [:p.italic
+                    "Some of the above bad entries may be nested."])
                  [:p.italic "All entries must satisfy one of:"]
-                 [:p (str/join "\n\n"
-                               (mapv (fn [%]
-                                       (hifi  
-                                        %
-                                        {:truncate? false
-                                         :find      {:pred  #(contains? bling.explain/malli-schema-kw-tags %)
-                                                     :style {:font-weight :bold}}}))
-                                     (collect 
-                                      (m/validator [:map [:desc :string] [:examples [:vector any?]]])
-                                      (schemas/expand-form schemas/registry ::schemas/style-map2-entry))))]
+                 [:p (map-entry-specs)]
                  [:br]
                  [:p 
                   "The bad entries in the style map will be stripped,"
                   [:br]
-                  "and the resulting map will be passed to `css`:"]
+                  "and the resulting map will be used instead:"]
                  
-                 [:p (hifi (concat (drop-last &form) [new-style-map]))]))
-        
-        omit-sections 
-        [:problem-value]
-
-        new-args
-        (when (seq bad-entries)
-          (concat (drop-last args) [new-style-map]))]
-    {:conclusion-section-label "Bad style map entries:"
-     :conclusion-section-body  conclusion-section-body
-     :omit-sections            omit-sections
-     :new-args                 new-args}))
-
-#_(defn css-rule* [& args]
-  (let [&form (concat '[css-rule] args)]
-    (try (let [k (? (some-> &form schemas/css-args-schema-loose-parser :key))]
-           (if-not k
-
-             ;; Invalid args, did not even pass a loose args parser, so we have no idea
-             ;; what the intention was. Print humanized report via
-             ;; bling.explain/explain-malli. This report should give examples of various
-             ;; args profiles.
-             (do
-               (explain-malli* (schemas/expand-form schemas/registry ::schemas/css-args-schema-loose)
-                               &form
-                               (assoc (meta &form)
-                                      :display-schema?
-                                      false
-                                      :preamble-section-label "Failed schema:"
-                                      :preamble-section-body  (hifi ::schemas/css-args-schema-loose)
-                                      ;; :usage-examples-label Usage examples
-                                      :usage-examples-body (some->> ::schemas/css-args-schema-loose
-                                                                    m/schema
-                                                                    m/deref-all
-                                                                    m/properties
-                                                                    :examples
-                                                                    (mapv #(hifi %))
-                                                                    (str/join "\n\n"))
-                                      ))
-               nil)
-
-             ;; Passed loose args parser, let's try to get a final validator
-             (let [k2        (!? 'final-validator-key (or (at-rule-schema-key &form k) k))
-                   validator (get schemas/css-sig-validator k2)]
-               (if-not validator
-
-                 ;; Warn if loose -> strict validation schemas or logic is broken.
-                 ;; This is more a development warning, should not ever surface to user.
-                 (do (println (str "No CSS args validator found for profile key: " k))
-                     (println &form))
-
-                 ;; Validator was found, validate and clean args
-                 (let [valid? (? (validator &form))
-                       {:keys [new-args]
-                        :as   bad-value-opts}
-                       (when-not valid?
-                         (or (bad-style-map-entries k2 &form args)))] 
-                   ;; If not valid, print something
-                   (when-not valid?
-                     (explain-malli 
-                      (schemas/expand-form schemas/registry k2)
-                      &form
-                      (merge {:preamble-section-label "Failed schema:"
-                              :preamble-section-body  (hifi (keyword (str k2)))
-                              :display-schema?        false
-                              :callout-opts           {}}
-                             ;; Get more options based on detailed validation
-                             bad-value-opts)))
-
-                   ;; Normalize existing valid args, or new (cleaned) args into
-                   ;; a map based on the profile, dispatch to implementation.
-                   (let [{:keys [css-body]
-                          :as   m}
-                         (assoc (normalized-args* k (or new-args args))
-                                :&form
-                                &form)]
-                     (!? (css-ruleset-str m (css-block* css-body)))))))))
-         (catch
-          #?(:cljs js/Object :clj Throwable)
+                 [:p (hifi new-style-map)])
           
-          err
-           (do
-             (print err)
-             (fireworks.messaging/caught-exception
-              err
-              {:value  &form
-               :type   :error
-               :form   &form
-               ;; :form   (:quoted-fw-form err-opts)
-               ;; :header (or (some-> err-opts :header)
-               ;;             (some-> err-opts :fw-fnsym))
-               :line   (-> &form meta :line)
-               :column (-> &form meta :column)
-               :file   (str *ns*)
-               :regex  #"^kushi\.css\."}))))))
+          omit-sections 
+          [:problem-value]
 
-(defn css-rule-impl [args &form]
+          new-args
+          (concat (drop-last args) [new-style-map])]
+      {:conclusion-section-label "Bad style map entries:"
+       :conclusion-section-body  conclusion-section-body
+       :omit-sections            omit-sections
+       :new-args                 new-args})))
+
+
+(defn- resolve-form-meta [&form args]
+  (if-let [m (when-not (meta &form)
+               (some-> args first (when-> map?) :at))]
+    (with-meta &form m)
+    &form))
+
+(defn- explain-level-2 [k2 &form bad-value-opts]
+  (explain-malli* 
+                 (schemas/expand-form schemas/registry k2)
+                 &form
+                 (merge (meta &form) ; <- So we can get file, line, and column
+                        {:preamble-section-label "Failed schema:"
+                         :preamble-section-body  (hifi (keyword (str k2)))
+                         :display-schema?        false
+                         :callout-opts           {}}
+                        ;; Get more options based on detailed validation
+                        bad-value-opts)))
+
+
+(defn- explain-level-1 [form-meta]
+  (do
+    (explain-malli* 
+     (schemas/expand-form schemas/registry ::schemas/css-args-schema-loose)
+     form-meta
+     (assoc (meta form-meta)
+            :display-schema? false
+            :preamble-section-label "Failed schema:"
+            :preamble-section-body  (hifi ::schemas/css-args-schema-loose)
+            ;; :usage-examples-label Usage examples
+            :usage-examples-body (some->> ::schemas/css-args-schema-loose
+                                          m/schema
+                                          m/deref-all
+                                          m/properties
+                                          :examples
+                                          (mapv #(hifi %))
+                                          (str/join "\n\n"))))
+    nil))
+
+;; Passed loose args parser, let's try to get a final validator)
+(defn css* [args &form]
   ;; First, we use a Malli parser for a "loose" validation and narrowing based
   ;; on the profile of the args. In the majority of cases, this will yield the 
   ;; keyword of the loose schema in the registry that we can use to resolve
@@ -1260,34 +1156,15 @@
   ;; be used to validate the args. The staged validation strategy helps
   ;; construct a more accurate warning if there is a problem with the args.
   (try 
-    (let [k (some-> &form schemas/css-args-schema-loose-parser :key)]
+    (let [&form (resolve-form-meta &form args)
+          k     (some-> &form schemas/css-args-schema-loose-parser :key)]
       (if-not k
 
         ;; Invalid args, did not even pass a loose args parser, so we have no idea
         ;; what the intention was. Print humanized report via
         ;; bling.explain/explain-malli. This report should give examples of various
         ;; args profiles.
-        (do
-          (explain-malli* 
-           (schemas/expand-form schemas/registry ::schemas/css-args-schema-loose)
-           &form
-           (assoc (meta &form)
-                  :display-schema?
-                  false
-                  :preamble-section-label "Failed schema:"
-                  :preamble-section-body  (hifi ::schemas/css-args-schema-loose)
-                  ;; :usage-examples-label Usage examples
-                  :usage-examples-body (some->> ::schemas/css-args-schema-loose
-                                                m/schema
-                                                m/deref-all
-                                                m/properties
-                                                :examples
-                                                (mapv #(hifi %))
-                                                (str/join "\n\n"))))
-          nil)
-
-        ;; Passed loose args parser, let's try to get a final validator
-        (let [k2        (!? 'final-validator-key
+        (explain-level-1 &form)        (let [k2        (!? 'final-validator-key
                             (or (at-rule-schema-key &form k) k))
               validator (get schemas/css-sig-validator k2)]
           (if-not validator
@@ -1302,18 +1179,12 @@
                   {:keys [new-args]
                    :as   bad-value-opts}
                   (when-not valid?
-                    (or (bad-style-map-entries k2 &form args)))] 
+                    (or (bad-style-map-entries k2 &form args)
+                        ;; TODO - Add entries for other bad types if necessary
+                        ))] 
               ;; If not valid, print something
               (when-not valid?
-                (explain-malli 
-                 (schemas/expand-form schemas/registry k2)
-                 &form
-                 (merge {:preamble-section-label "Failed schema:"
-                         :preamble-section-body  (hifi (keyword (str k2)))
-                         :display-schema?        false
-                         :callout-opts           {}}
-                        ;; Get more options based on detailed validation
-                        bad-value-opts)))
+                (explain-level-2 k2 &form bad-value-opts))
 
               ;; Normalize existing valid args, or new (cleaned) args into
               ;; a map based on the profile, dispatch to implementation.
@@ -1341,19 +1212,21 @@
           :file   (str *ns*)
           :regex  #"^kushi\.css\."})))))
 
-#?(:clj
-   (defmacro ^:public css-rule
-   "Returns a serialized css ruleset, with selector and potentially nested css
+
+(defn ^:public css
+  "Returns a serialized css ruleset, with selector and potentially nested css
    block.
 
    Accepts multiple calling conventions (arities/argument profiles), which are
    normalized to a single options map and forwarded to the underlying
    implementation.
 
-   Examples:"
-     [& args]
-     (css-rule-impl args &form)))
+   Examples:
+   <Add some examples>"
+  [& args]
+  (css* args (apply list 'css args)))
 
+(def rule css)
 
 (defmacro ^:public ?css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
@@ -1364,3 +1237,355 @@
   ;; (printcss (css-rule sel args &form &env))
 
   )
+
+(defmacro ^:public at [] (meta &form))
+
+(declare layer-arg)
+
+;; If we go with rule for css, should this be css ?
+(defn stylesheet [& args]
+  (str/join "\n\n" (mapv layer-arg args)))
+
+(defn- layer-arg [x]
+  (cond
+    (string? x)
+    x
+    (vector? x)
+    (let [[sel m] x]
+      (css sel m))))
+
+(defn- join+indent-strings [indent coll]
+  (str/join (str "\n" indent)
+            (str/split
+             (str/join "\n" coll)
+             #"\n")))
+
+(defn layer [name & args]
+  (str "@layer " name
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+(defn double-quoted-string [x]
+  (and (string? x)
+       (str/starts-with? x "\"")
+       (str/ends-with? x "\"")))
+
+(defn- wrap-strings-in-cssfns [x]
+  (if-let [css-fn (some-> x
+                          (when-> list?)
+                          first
+                          (when-> #(contains? #{'local 'url 'format} %)))]
+    (if-let [s (some-> x
+                       second
+                       (when-> #(not (double-quoted-string %))))]
+      (list css-fn (str "\"" s "\""))
+      x)
+    x))
+
+(defn- wrap-font-face-string-values [k v]
+  (cond (and (contains? #{"font-family" :font-family "content" :content} k)
+             (string? v)
+             (not (double-quoted-string v)))
+        (str "\"" v "\"")
+        
+        :else
+        (postwalk wrap-strings-in-cssfns v)))
+
+(defn font-face [m]
+  (str "@font-face "
+       (css (reduce-kv 
+             (fn [m k v]
+               (assoc m k (wrap-font-face-string-values k v)))
+             {}
+             m))))
+
+(defn ^:public charset [s] s)
+
+
+(defn ^:public keyframes [s m]
+  (css (str "@keyframes " s) m))
+
+
+;; -----------------------------------------------------------------------------
+;; Statement at-rules
+;; -----------------------------------------------------------------------------
+
+(defn ^:public at-import
+  ([url]
+   (str "@import " url ";"))
+  ([url conditions]
+   (str "@import " url " " conditions ";")))
+
+;; Tests
+(at-import "\"reset.css\"")
+;; => "@import \"reset.css\";"
+
+(at-import "url(\"https://fonts.googleapis.com/css2?family=Inter\")")
+;; => "@import url(\"https://fonts.googleapis.com/css2?family=Inter\");"
+
+(at-import "\"print.css\"" "print")
+;; => "@import \"print.css\" print;"
+
+(at-import "\"utilities.css\"" "layer(utilities)")
+;; => "@import \"utilities.css\" layer(utilities);"
+
+(at-import "\"framework.css\"" "layer(lib) supports(display: grid) screen")
+;; => "@import \"framework.css\" layer(lib) supports(display: grid) screen;"
+
+
+(defn ^:public at-namespace
+  ([url]
+   (str "@namespace " url ";"))
+  ([prefix url]
+   (str "@namespace " prefix " " url ";")))
+
+;; Tests
+(at-namespace "url(http://www.w3.org/1999/xhtml)")
+;; => "@namespace url(http://www.w3.org/1999/xhtml);"
+
+(at-namespace "svg" "url(http://www.w3.org/2000/svg)")
+;; => "@namespace svg url(http://www.w3.org/2000/svg);"
+
+(at-namespace "math" "url(http://www.w3.org/1998/Math/MathML)")
+;; => "@namespace math url(http://www.w3.org/1998/Math/MathML);"
+
+
+
+;; -----------------------------------------------------------------------------
+;; Conditional block at-rules (nestable, wrap other rules)
+;; -----------------------------------------------------------------------------
+
+(defn ^:public at-media [query & args]
+  (str "@media " query
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+;; Tests
+(at-media "(min-width: 768px)"
+  [".container" {:max-width "720px"}])
+
+(at-media "screen and (prefers-color-scheme: dark)"
+  [":root" {:--bg "#1a1a1a" :--text "white"}])
+
+(at-media "print"
+  [".no-print" {:display "none"}]
+  ["body" {:font-size "12pt"}])
+
+
+(defn ^:public at-supports [condition & args]
+  (str "@supports " condition
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+;; Tests
+(at-supports "(display: grid)"
+  [".layout" {:display "grid"
+              :grid-template-columns "1fr 1fr"}])
+
+(at-supports "not (display: grid)"
+  [".layout" {:display "flex"}])
+
+(at-supports "(container-type: inline-size)"
+  [".card" {:container-type "inline-size"}])
+
+
+(defn ^:public at-container [prelude & args]
+  (str "@container " prelude
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+;; Tests
+(at-container "(min-width: 400px)"
+  [".card-title" {:font-size "1.5rem"}])
+
+(at-container "sidebar (min-width: 300px)"
+  [".sidebar-content" {:padding "1rem"}])
+
+(at-container "style(--theme: dark)"
+  [".widget" {:background "#333"
+              :color      "white"}])
+
+
+;; -----------------------------------------------------------------------------
+;; Descriptor block at-rules (name + declaration map)
+;; -----------------------------------------------------------------------------
+
+;; @font-face  — already implemented
+;; @keyframes  — already implemented
+
+
+(defn ^:public at-counter-style [name m]
+  (str "@counter-style " name " " (css m)))
+
+;; Tests
+(at-counter-style "thumbs"
+  {:system "cyclic"
+   :symbols "\"\\1F44D\""
+   :suffix "\" \""})
+
+(at-counter-style "box-corner"
+  {:system "fixed"
+   :symbols "╰ ╯ ╭ ╮"
+   :suffix "\": \""})
+
+(at-counter-style "custom-decimal"
+  {:system "numeric"
+   :symbols "\"0\" \"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\" \"8\" \"9\""
+   :suffix "\". \""})
+
+
+(defn ^:public at-page
+  ([m]
+   (str "@page " (css m)))
+  ([pseudo m]
+   (str "@page " pseudo " " (css m))))
+
+;; Tests
+(at-page {:margin "1cm"
+          :size   "A4"})
+
+(at-page ":first"
+  {:margin-top "2cm"})
+
+(at-page ":left"
+  {:margin-right "3cm"
+   :margin-left  "1cm"})
+
+
+(defn- wrap-property-syntax [k v]
+  (if (and (contains? #{"syntax" :syntax} k)
+           (string? v)
+           (not (double-quoted-string v)))
+    (str "\"" v "\"")
+    v))
+
+(defn ^:public at-property [name m]
+  (str "@property " name " "
+       (css (reduce-kv
+             (fn [acc k v]
+               (assoc acc k (wrap-property-syntax k v)))
+             {}
+             m))))
+
+;; Tests
+(at-property "--my-color"
+  {:syntax        "<color>"
+   :inherits      "false"
+   :initial-value "red"})
+;; syntax value auto-quoted: "<color>" => "\"<color>\""
+
+(at-property "--my-size"
+  {:syntax        "<length>"
+   :inherits      "true"
+   :initial-value "0px"})
+
+(at-property "--my-int"
+  {:syntax        "<integer>"
+   :inherits      "false"
+   :initial-value "0"})
+
+
+(defn ^:public at-position-try [name m]
+  (str "@position-try " name " " (css m)))
+
+;; Tests
+(at-position-try "--below"
+  {:top   "anchor(bottom)"
+   :left  "anchor(left)"
+   :width "anchor-size(width)"})
+
+(at-position-try "--above"
+  {:bottom "anchor(top)"
+   :left   "anchor(left)"})
+
+(at-position-try "--left-of"
+  {:right "anchor(left)"
+   :top   "anchor(top)"})
+
+
+(defn ^:public at-view-transition [m]
+  (str "@view-transition " (css m)))
+
+;; Tests
+(at-view-transition {:navigation "auto"})
+
+(at-view-transition {:navigation "auto"
+                     :types      "slide"})
+
+
+;; -----------------------------------------------------------------------------
+;; @scope, @starting-style (wrap nested rules)
+;; -----------------------------------------------------------------------------
+
+(defn ^:public at-scope [prelude & args]
+  (str "@scope " prelude
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+;; Tests
+(at-scope "(.card)"
+  ["p" {:color "gray"}])
+
+(at-scope "(.card) to (.card-body)"
+  ["p" {:color     "gray"
+        :line-height "1.6"}]
+  ["a" {:color "blue"}])
+
+(at-scope "(.light-scheme)"
+  [":scope" {:background "white"
+             :color      "black"}])
+
+
+(defn ^:public at-starting-style [& args]
+  (str "@starting-style {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
+
+;; Tests
+(at-starting-style
+  [".fade-in" {:opacity   "0"
+               :transform "translateY(10px)"}])
+
+(at-starting-style
+  ["dialog[open]" {:opacity "0"}]
+  ["[popover]:popover-open" {:opacity   "0"
+                             :transform "scale(0.9)"}])
+
+
+;; -----------------------------------------------------------------------------
+;; @at-font-features-values (wrap nested rules)
+;; -----------------------------------------------------------------------------
+
+(defn ^:public at-font-feature-values [font-family m]
+  (css (str "@font-feature-values " font-family) m))
+
+;; Tests
+(at-font-feature-values "\"Bongo\""
+  {"@swash" {:fancy 1}})
+
+(at-font-feature-values "\"Roboto\""
+  {"@stylistic"        {:alt-g 1}
+   "@styleset"         {:double-W 14 :sharp-S 20}
+   "@ornaments"        {:bullets 2 :fleurons 3}})
+
+(at-font-feature-values "\"MyFont\""
+  {"@swash"             {:fancy 1}
+   "@annotation"        {:circled 1}
+   "@character-variant" {:alpha 2}})
