@@ -71,8 +71,8 @@
 (def css-selector-re
   (re-pattern-be css-selector-re-base))
 
-(def at-rule-selector-re
-  #"^@.+$")
+(def at-rule-re
+  #"^at-.+$")
 
 (def classname-with-dot-re
   #"^\.\D[^\:\s]*$")
@@ -142,11 +142,12 @@
                    (m/validate ::keyframe-percentage pct))))
 
 (defn valid-at-rule [s]
-  (when (str/starts-with? s "@")
-    (let [end (or (str/index-of s " ")
-                  (count s))]
-      (when-> (subs s 1 end) 
-              defs/at-rules))))
+  (let [s (name s)]
+    (when (str/starts-with? s "at-")
+      (let [end (or (str/index-of s " ")
+                    (count s))]
+        (when-> (subs s 3 end) 
+                defs/at-rules)))))
 
 (def registry
   (mr/set-default-registry!
@@ -178,16 +179,16 @@
      [:re css-selector-re]
 
 
-     ;; ## Schemas for at-rule-selectors ----------------------------------------
+     ;; ## Schemas for at-rules ----------------------------------------
      
-     ::at-rule-selector
-     [:re at-rule-selector-re]
+     ::at-rule-name
+     [:and symbol? [:fn #(re-find at-rule-re (name %))]]
 
-     ::at-rule-selector-strict
+     ::at-rule-name-strict
      [:and
-      :string
+      symbol?
       [:fn {:desc            "A string that starts with a valid CSS at-rule name"
-            :must-start-with (mapv #(str "@" %) defs/at-rules)}
+            :must-start-with (mapv #(str "at-" %) defs/at-rules)}
        valid-at-rule]]
 
      ::keyframe-selector
@@ -435,17 +436,17 @@
 
      ;; at-rules
      ::maybe-at-rule-with-options
-     [:cat [:= 'css] :map ::at-rule-selector [:or :map :string]]
+     [:cat ::at-rule-name :map [:or :map :string]]
 
      ::at-rule-with-options
-     [:cat [:= 'css] :map ::at-rule-selector-strict [:or :map :string]]
+     [:cat ::at-rule-name :map [:or :map :string]]
 
      ;; at-rules
      ::maybe-at-rule
-     [:cat [:= 'css] ::at-rule-selector [:or :map :string]]
+     [:cat ::at-rule-name [:+ [:or :map :string]]]
 
      ::at-rule
-     [:cat [:= 'css] ::at-rule-selector-strict [:or :map :string]]
+     [:cat ::at-rule-name-strict [:or :map :string]]
 
      ;; css-block (just the block with no selector)
      ::maybe-css-block-with-options
@@ -478,12 +479,15 @@
      ::css-args-schema-loose
      [:orn ;; order matters - :at-rules need to come before ruleset
       {:examples ['(css ".foo" {:color :red})
-                  '(css {:comment "my ruleset"} ".foo" {:&p {:color :black}})
-                  '(css "@layer foo" {.bar {:color :black} 
-                                      .baz {:margin :2px}})
-                  '(css "@layer foo" (css ".bar" {:color :black}) (css ".baz" {:margin :2px}))
-                  '(css "@keyframes fade" {:from {:opacity 0} 
-                                           :to   {:opacity 0}})]}
+                  '(css {:comment "my ruleset"}
+                        ".foo"
+                        {:&p {:color :black}})
+                  '(at-layer "foo"
+                             (css ".bar" {:color :black})
+                             (css ".baz" {:margin :2px}))
+                  '(at-keyframes "fade"
+                                 {:from {:opacity 0} 
+                                  :to   {:opacity 0}})]}
       [::ruleset                ::maybe-ruleset]
       [::ruleset-with-options   ::maybe-ruleset-with-options]
       [::at-rule                ::maybe-at-rule]
@@ -507,16 +511,16 @@
 
      ;; ## @at-keyframes -------------------------------------------------------
      ::maybe-at-keyframes
-     [:cat [:= 'css] ::keyframe-selector :map]
+     [:cat [:= 'at-keyframes] ::keyframe-selector :map]
      
      ::at-keyframes
-     [:cat [:= 'css] ::keyframe-selector ::keyframe-map]
+     [:cat [:= 'at-keyframes] ::keyframe-selector ::keyframe-map]
 
      ::maybe-at-keyframes-with-options
-     [:cat [:= 'css] ::keyframe-selector :map]
+     [:cat [:= 'at-keyframes] ::keyframe-selector :map]
      
      ::at-keyframes-with-options
-     [:cat [:= 'css] :map ::keyframe-selector ::keyframe-map]
+     [:cat [:= 'at-keyframes] :map ::keyframe-selector ::keyframe-map]
 
 
      ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------

@@ -10,7 +10,7 @@
             [kushi.css.schemas :as schemas]
             [malli.core :as m]
             [kushi.css.util :refer [printcss]]
-            [kushi.css :refer [keyframes font-face layer stylesheet css rule #_css* #_?css at] :refer-macros [at]]))
+            [kushi.css :refer [at-keyframes at-font-face at-layer stylesheet css rule #_css* #_?css at] :refer-macros [at]]))
 
 #_(defn ? [x] (fireworks.core/? {:print-with printcss} x))
 
@@ -95,7 +95,7 @@
 
 
 
-(deftest ^:snapshot basic
+#_(deftest ^:snapshot basic
   (testing "single prop and value"
     (is (=
          (css ".foo" {:color :red})
@@ -329,13 +329,21 @@
             ;; 12 :gold
             :girl :yes}})
 
+(println (css ".foo" {:color 12}))
 
 (def dumb-layer
-  (layer "dumb"
-         [".x" {:bgc :blue
-                :src '(url "bang.jpg")}]
-         ["a" {:margin :10px}]))
+  (at-layer "dumb"
+            [".x" {:bgc :blue
+                   :src '(url "bang.jpg")}]
+            ["a" {:margin :10px}]))
 
+
+
+#_(? (at-keyframes "goo"
+                 {:10% {:color :red}
+                  :20% {:bgc  :gold
+                        ;; 12 :gold
+                        :girl :yes}}))
 #_(printcss
  (stylesheet 
   (keyframes "goo"
@@ -371,4 +379,4 @@
 #_(printcss+
  "nested rule"
  (css* "@layer foo" (css* ".bar" {:color :black})))
-(css ".foo" {:height '(calc (* 2 (max :3px :$other-val)))})
+

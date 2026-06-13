@@ -52,7 +52,7 @@
     :.foo    :10px
     :.height :200px)]
 
-  (at/layer "sub-layer"
+  (at-layer "sub-layer"
             [".foo" {:color :red}]))
 
 ;; defcss       macro  (takes sel and & args, returns nil)
@@ -134,6 +134,7 @@
                                     spaces
                                     more-than-one? 
                                     vec-of-vecs? 
+                                    nameable?
                                     when->>
                                     when->]]
   ;;  [kushi.css.media :as media]
@@ -918,8 +919,7 @@
     (case k
       ::schemas/ruleset
       {:sel      a
-       :css-body b
-       :opts     nil}
+       :css-body b}
 
       ::schemas/ruleset-with-options   ; <- ruleset with options
       {:sel      b
@@ -927,9 +927,7 @@
        :opts     a}
 
       ::schemas/at-rule
-      {:sel      a
-       :css-body b
-       :opts     nil}
+      {:css-body a}
 
       ::schemas/at-rule-with-options   ; <- at-rule with options
       {:sel      b
@@ -955,7 +953,10 @@
   "Provide semicolon for at-rules that do not have a css body"
   [sel]
   ;; TODO use schemas for these
-  (when (some->> sel (re-find  #"^@charset *$|^@import *|^@custom-media *"))
+  (when (some->> sel 
+                 (when->> nameable?)
+                 (re-find
+                  #"^@charset *$|^@import *|^@custom-media *"))
     ";"))
 
 (defn- css-ruleset-str [m css-block-str]
@@ -1157,7 +1158,7 @@
   ;; construct a more accurate warning if there is a problem with the args.
   (try 
     (let [&form (resolve-form-meta &form args)
-          k     (some-> &form schemas/css-args-schema-loose-parser :key)]
+          k     (? (some-> &form schemas/css-args-schema-loose-parser :key))]
       (if-not k
 
         ;; Invalid args, did not even pass a loose args parser, so we have no idea
@@ -1190,7 +1191,7 @@
               ;; a map based on the profile, dispatch to implementation.
               (let [{:keys [css-body]
                      :as   m}
-                    (assoc (normalized-args* k (or new-args args))
+                    (assoc (? (normalized-args* k (or new-args args)))
                            :&form
                            &form)]
                 (!? (css-ruleset-str m (css-block* css-body)))))))))
@@ -1210,7 +1211,7 @@
           :line   (-> &form meta :line)
           :column (-> &form meta :column)
           :file   (str *ns*)
-          :regex  #"^kushi\.css\."})))))
+          :regex  #"^kushi\.css"})))))
 
 
 (defn ^:public css
@@ -1321,7 +1322,7 @@
    (str "@namespace " s ";")))
 
 
-(defn ^:public charset
+(defn ^:public at-charset
   {:examples [{:desc  "Declare character encoding"
                :forms '[[(charset "utf-8")
                          "utf-8"]]}]}
@@ -1331,18 +1332,79 @@
 ;; -----------------------------------------------------------------------------
 ;; Conditional block at-rules (nestable, wrap other rules)
 ;; -----------------------------------------------------------------------------
-
-(defn layer [name & args]
-  (str "@layer " name
+(defn- block-at-rules [s args]
+  (str "@layer " s
        " {\n  "
        (->> args
             (mapv layer-arg)
             (join+indent-strings "  "))
        "\n}"))
 
-;; Tests
-(!? {:print-with println} (layer "foo" [".foo" {:color :red}]))
-(!? {:print-with println} (layer "foo" (css ".foo" {:color :red})))
+(defn ^:public at-keyframes
+  {:examples [{:desc  "Simple from/to animation"
+               :forms '[[(keyframes "slide-in"
+                                    {:from {:transform "translateX(0%)"}
+                                     :to   {:transform "translateX(100%)"}})
+                         "@keyframes slide-in {
+                           from {
+                             transform: translateX(0%);
+                           }
+                           to {
+                             transform: translateX(100%);
+                           }
+                         }"]]}
+              {:desc  "Multi-step percentage animation"
+               :forms '[[(keyframes "fade-move"
+                                    {"0%"   {:opacity 0 :top "0"}
+                                     "50%"  {:opacity 1 :top "50px"}
+                                     "100%" {:opacity 0 :top "100px"}})
+                         "@keyframes fade-move {
+                           0% {
+                             opacity: 0;
+                             top: 0;
+                           }
+                           50% {
+                             opacity: 1;
+                             top: 50px;
+                           }
+                           100% {
+                             opacity: 0;
+                             top: 100px;
+                           }}"]]}]}
+  [s m]
+  (str "@keyframes " s
+       (css* [m] (apply list 'at-keyframes [m]))))
+
+
+
+(defn ^:public at-layer
+  {:examples [{:desc  "Named layer with rules"
+               :forms '[[(at-layer "utilities"
+                                   [".padding-sm" {:padding "0.5rem"}])
+                         "@layer utilities {
+                           .padding-sm {
+                             padding: 0.5rem;
+                           }
+                         }"]]}
+              {:desc  "Named layer with multiple rule blocks"
+               :forms '[[(at-layer "base"
+                                   ["h1" {:font-size "2rem"}]
+                                   ["p" {:line-height "1.5"}])
+                         "@layer base {
+                           h1 {
+                             font-size: 2rem;
+                           }
+                           p {
+                             line-height: 1.5;
+                           }
+                         }"]]}]}
+  [s & args]
+  (str "@layer " s
+       " {\n  "
+       (->> args
+            (mapv layer-arg)
+            (join+indent-strings "  "))
+       "\n}"))
 
 (defn ^:public at-media
   {:examples [{:desc  "With a min-width media query"
@@ -1370,8 +1432,8 @@
                              --text: white;
                            }
                          }"]]}]}
-  [query & args]
-  (str "@media " query
+  [s & args]
+  (str "@media " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1405,8 +1467,8 @@
                              display: table-cell;
                            }
                          }"]]}]}
-  [condition & args]
-  (str "@supports " condition
+  [s & args]
+  (str "@supports " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1431,8 +1493,8 @@
                                line-height: 1.6;
                              }
                            }"]]}]}
-  [prelude & args]
-  (str "@container " prelude
+  [s & args]
+  (str "@container " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1444,7 +1506,7 @@
 ;; -----------------------------------------------------------------------------
 
 
-(defn font-face 
+(defn at-font-face 
   {:schema [:map]}
   [m]
   (str "@font-face "
@@ -1453,42 +1515,6 @@
                (assoc m k (wrap-font-face-string-values k v)))
              {}
              m))))
-
-(defn ^:public keyframes
-  {:examples [{:desc  "Simple from/to animation"
-               :forms '[[(keyframes "slide-in"
-                                    {:from {:transform "translateX(0%)"}
-                                     :to   {:transform "translateX(100%)"}})
-                         "@keyframes slide-in {
-                           from {
-                             transform: translateX(0%);
-                           }
-                           to {
-                             transform: translateX(100%);
-                           }
-                         }"]]}
-              {:desc  "Multi-step percentage animation"
-               :forms '[[(keyframes "fade-move"
-                                    {"0%"   {:opacity 0 :top "0"}
-                                     "50%"  {:opacity 1 :top "50px"}
-                                     "100%" {:opacity 0 :top "100px"}})
-                         "@keyframes fade-move {
-                           0% {
-                             opacity: 0;
-                             top: 0;
-                           }
-                           50% {
-                             opacity: 1;
-                             top: 50px;
-                           }
-                           100% {
-                             opacity: 0;
-                             top: 100px;
-                           }
-                         }"]]}]}
-  [s m]
-  (css (str "@keyframes " s) m))
-
 
 (defn ^:public at-counter-style
   {:examples [{:desc  "Cyclic counter with emoji symbol"
