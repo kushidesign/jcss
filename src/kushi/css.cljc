@@ -1297,42 +1297,35 @@
 
 
 (defn ^:public at-import
+  {:examples [{:desc  "Import a stylesheet"
+               :forms '[[(at-import "\"custom.css\"")
+                         "@import \"custom.css\";"]]}
+              {:desc  "With a media query"
+               :forms '[[(at-import "\"fine-print.css\" print")
+                         "@import \"fine-print.css\" print;"]]}
+              {:desc  "With a cascade layer"
+               :forms '[[(at-import "\"theme.css\" layer(utilities)")
+                         "@import \"theme.css\" layer(utilities);"]]}]}
   ([s]
    (str "@import " s ";")))
 
-;; Tests
-(at-import "\"reset.css\"")
-;; => "@import \"reset.css\";"
-
-(at-import "url(\"https://fonts.googleapis.com/css2?family=Inter\")")
-;; => "@import url(\"https://fonts.googleapis.com/css2?family=Inter\");"
-
-(at-import "\"print.css\" print")
-;; => "@import \"print.css\" print;"
-
-(at-import "\"utilities.css\" layer(utilities)")
-;; => "@import \"utilities.css\" layer(utilities);"
-
-(at-import "\"framework.css\" layer(lib) supports(display: grid) screen")
-;; => "@import \"framework.css\" layer(lib) supports(display: grid) screen;"
-
 
 (defn ^:public at-namespace
+  {:examples [{:desc  "Default namespace"
+               :forms '[[(at-namespace "url(http://www.w3.org/1999/xhtml)")
+                         "@namespace url(http://www.w3.org/1999/xhtml);"]]}
+              {:desc  "Prefixed namespace"
+               :forms '[[(at-namespace "svg url(http://www.w3.org/2000/svg)")
+                         "@namespace svg url(http://www.w3.org/2000/svg);"]]}]}
   ([s]
    (str "@namespace " s ";")))
 
-;; Tests
-(at-namespace "url(http://www.w3.org/1999/xhtml)")
-;; => "@namespace url(http://www.w3.org/1999/xhtml);"
 
-(at-namespace "svg url(http://www.w3.org/2000/svg)")
-;; => "@namespace svg url(http://www.w3.org/2000/svg);"
-
-(at-namespace "math url(http://www.w3.org/1998/Math/MathML)")
-;; => "@namespace math url(http://www.w3.org/1998/Math/MathML);"
-
-
-(defn ^:public charset [s] s)
+(defn ^:public charset
+  {:examples [{:desc  "Declare character encoding"
+               :forms '[[(charset "utf-8")
+                         "utf-8"]]}]}
+  [s] s)
 
 
 ;; -----------------------------------------------------------------------------
@@ -1351,7 +1344,33 @@
 (!? {:print-with println} (layer "foo" [".foo" {:color :red}]))
 (!? {:print-with println} (layer "foo" (css ".foo" {:color :red})))
 
-(defn ^:public at-media [query & args]
+(defn ^:public at-media
+  {:examples [{:desc  "With a min-width media query"
+               :forms '[[(at-media "(min-width: 768px)"
+                                   [".container" {:max-width "720px"}])
+                         "@media (min-width: 768px) {
+                           .container {
+                             max-width: 720px;
+                           }
+                         }"]]}
+              {:desc  "With a print media type"
+               :forms '[[(at-media "print"
+                                   ["body" {:font-size "10pt"}])
+                         "@media print {
+                           body {
+                             font-size: 10pt;
+                           }
+                         }"]]}
+              {:desc  "With prefers-color-scheme"
+               :forms '[[(at-media "(prefers-color-scheme: dark)"
+                                   [":root" {:--bg "#1a1a1a" :--text "white"}])
+                         "@media (prefers-color-scheme: dark) {
+                           :root {
+                             --bg: #1a1a1a;
+                             --text: white;
+                           }
+                         }"]]}]}
+  [query & args]
   (str "@media " query
        " {\n  "
        (->> args
@@ -1359,43 +1378,40 @@
             (join+indent-strings "  "))
        "\n}"))
 
-;; Tests
-(at-media "(min-width: 768px)"
-  [".container" {:max-width "720px"}])
-
-(at-media "screen and (prefers-color-scheme: dark)"
-  [":root" {:--bg "#1a1a1a" :--text "white"}])
-
-(!? {:print-with println} 
-    (at-media "print"
-              (css ".no-print" {:display "none"})
-              (css "body" {:font-size "12pt"})))
-
-(!? {:print-with println} 
-    (at-media "print"
-              [".no-print" {:display "none"}]
-              ["body" {:font-size "12pt"}]))
 
 
-
-(defn ^:public at-supports [condition & args]
+(defn ^:public at-supports
+  {:examples [{:desc  "Basic property support check"
+               :forms '[[(at-supports "(display: flex)"
+                                      [".flex-container" {:display "flex"}])
+                         "@supports (display: flex) {
+                           .flex-container {
+                             display: flex;
+                           }
+                         }"]]}
+              {:desc  "With the not operator"
+               :forms '[[(at-supports "not (display: grid)"
+                                      [".layout" {:display "flex"}])
+                         "@supports not (display: grid) {
+                           .layout {
+                             display: flex;
+                           }
+                         }"]]}
+              {:desc  "With combined conditions"
+               :forms '[[(at-supports "(display: table-cell) and (display: list-item)"
+                                      [".cell" {:display "table-cell"}])
+                         "@supports (display: table-cell) and (display: list-item) {
+                           .cell {
+                             display: table-cell;
+                           }
+                         }"]]}]}
+  [condition & args]
   (str "@supports " condition
        " {\n  "
        (->> args
             (mapv layer-arg)
             (join+indent-strings "  "))
        "\n}"))
-
-;; Tests
-(at-supports "(display: grid)"
-  [".layout" {:display "grid"
-              :grid-template-columns "1fr 1fr"}])
-
-(at-supports "not (display: grid)"
-  [".layout" {:display "flex"}])
-
-(at-supports "(container-type: inline-size)"
-  [".card" {:container-type "inline-size"}])
 
 
 (defn ^:public at-container
@@ -1439,46 +1455,92 @@
              m))))
 
 (defn ^:public keyframes
+  {:examples [{:desc  "Simple from/to animation"
+               :forms '[[(keyframes "slide-in"
+                                    {:from {:transform "translateX(0%)"}
+                                     :to   {:transform "translateX(100%)"}})
+                         "@keyframes slide-in {
+                           from {
+                             transform: translateX(0%);
+                           }
+                           to {
+                             transform: translateX(100%);
+                           }
+                         }"]]}
+              {:desc  "Multi-step percentage animation"
+               :forms '[[(keyframes "fade-move"
+                                    {"0%"   {:opacity 0 :top "0"}
+                                     "50%"  {:opacity 1 :top "50px"}
+                                     "100%" {:opacity 0 :top "100px"}})
+                         "@keyframes fade-move {
+                           0% {
+                             opacity: 0;
+                             top: 0;
+                           }
+                           50% {
+                             opacity: 1;
+                             top: 50px;
+                           }
+                           100% {
+                             opacity: 0;
+                             top: 100px;
+                           }
+                         }"]]}]}
   [s m]
   (css (str "@keyframes " s) m))
 
 
-(defn ^:public at-counter-style [name m]
+(defn ^:public at-counter-style
+  {:examples [{:desc  "Cyclic counter with emoji symbol"
+               :forms '[[(at-counter-style "thumbs"
+                                           {:system  "cyclic"
+                                            :symbols "\"\\1F44D\""
+                                            :suffix  "\" \""})
+                         "@counter-style thumbs {
+                           system: cyclic;
+                           symbols: \"\\1F44D\";
+                           suffix: \" \";
+                         }"]]}
+              {:desc  "Fixed counter with box-drawing characters"
+               :forms '[[(at-counter-style "circled-alpha"
+                                           {:system  "fixed"
+                                            :symbols "Ⓐ Ⓑ Ⓒ Ⓓ Ⓔ"
+                                            :suffix  "\" \""})
+                         "@counter-style circled-alpha {
+                           system: fixed;
+                           symbols: Ⓐ Ⓑ Ⓒ Ⓓ Ⓔ;
+                           suffix: \" \";
+                         }"]]}]}
+  [name m]
   (str "@counter-style " name " " (css m)))
-
-;; Tests
-(at-counter-style "thumbs"
-  {:system "cyclic"
-   :symbols "\"\\1F44D\""
-   :suffix "\" \""})
-
-(at-counter-style "box-corner"
-  {:system "fixed"
-   :symbols "╰ ╯ ╭ ╮"
-   :suffix "\": \""})
-
-(at-counter-style "custom-decimal"
-  {:system "numeric"
-   :symbols "\"0\" \"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\" \"8\" \"9\""
-   :suffix "\". \""})
 
 
 (defn ^:public at-page
+  {:examples [{:desc  "Basic page with margins and size"
+               :forms '[[(at-page {:size   "8.5in 9in"
+                                   :margin "1cm"})
+                         "@page {
+                           size: 8.5in 9in;
+                           margin: 1cm;
+                         }"]]}
+              {:desc  "With a :first pseudo-class"
+               :forms '[[(at-page ":first"
+                                  {:margin-top "2cm"})
+                         "@page :first {
+                           margin-top: 2cm;
+                         }"]]}
+              {:desc  "With a :left pseudo-class"
+               :forms '[[(at-page ":left"
+                                  {:margin-left "4in"
+                                   :margin-right "2in"})
+                         "@page :left {
+                           margin-left: 4in;
+                           margin-right: 2in;
+                         }"]]}]}
   ([m]
    (str "@page " (css m)))
   ([pseudo m]
    (str "@page " pseudo " " (css m))))
-
-;; Tests
-(at-page {:margin "1cm"
-          :size   "A4"})
-
-(at-page ":first"
-  {:margin-top "2cm"})
-
-(at-page ":left"
-  {:margin-right "3cm"
-   :margin-left  "1cm"})
 
 
 (defn- wrap-property-syntax [k v]
@@ -1488,7 +1550,28 @@
     (str "\"" v "\"")
     v))
 
-(defn ^:public at-property [name m]
+(defn ^:public at-property
+  {:examples [{:desc  "Custom color property"
+               :forms '[[(at-property "--my-color"
+                                      {:syntax        "<color>"
+                                       :inherits      "false"
+                                       :initial-value "rebeccapurple"})
+                         "@property --my-color {
+                           syntax: \"<color>\";
+                           inherits: false;
+                           initial-value: rebeccapurple;
+                         }"]]}
+              {:desc  "Custom length property"
+               :forms '[[(at-property "--my-width"
+                                      {:syntax        "<length>"
+                                       :inherits      "true"
+                                       :initial-value "0px"})
+                         "@property --my-width {
+                           syntax: \"<length>\";
+                           inherits: true;
+                           initial-value: 0px;
+                         }"]]}]}
+  [name m]
   (str "@property " name " "
        (css (reduce-kv
              (fn [acc k v]
@@ -1496,50 +1579,45 @@
              {}
              m))))
 
-;; Tests
-(at-property "--my-color"
-  {:syntax        "<color>"
-   :inherits      "false"
-   :initial-value "red"})
-;; syntax value auto-quoted: "<color>" => "\"<color>\""
 
-(at-property "--my-size"
-  {:syntax        "<length>"
-   :inherits      "true"
-   :initial-value "0px"})
-
-(at-property "--my-int"
-  {:syntax        "<integer>"
-   :inherits      "false"
-   :initial-value "0"})
-
-
-(defn ^:public at-position-try [name m]
+(defn ^:public at-position-try
+  {:examples [{:desc  "Position fallback below the anchor"
+               :forms '[[(at-position-try "--custom-bottom"
+                                          {:top          "anchor(bottom)"
+                                           :justify-self "anchor-center"})
+                         "@position-try --custom-bottom {
+                           top: anchor(bottom);
+                           justify-self: anchor-center;
+                         }"]]}
+              {:desc  "Position fallback to the left of the anchor"
+               :forms '[[(at-position-try "--custom-left"
+                                          {:position-area "left"
+                                           :width         "100px"
+                                           :margin-right  "10px"})
+                         "@position-try --custom-left {
+                           position-area: left;
+                           width: 100px;
+                           margin-right: 10px;
+                         }"]]}]}
+  [name m]
   (str "@position-try " name " " (css m)))
 
-;; Tests
-(at-position-try "--below"
-  {:top   "anchor(bottom)"
-   :left  "anchor(left)"
-   :width "anchor-size(width)"})
 
-(at-position-try "--above"
-  {:bottom "anchor(top)"
-   :left   "anchor(left)"})
-
-(at-position-try "--left-of"
-  {:right "anchor(left)"
-   :top   "anchor(top)"})
-
-
-(defn ^:public at-view-transition [m]
+(defn ^:public at-view-transition
+  {:examples [{:desc  "Enable automatic cross-document view transitions"
+               :forms '[[(at-view-transition {:navigation "auto"})
+                         "@view-transition {
+                           navigation: auto;
+                         }"]]}
+              {:desc  "With custom transition types"
+               :forms '[[(at-view-transition {:navigation "auto"
+                                              :types      "slide"})
+                         "@view-transition {
+                           navigation: auto;
+                           types: slide;
+                         }"]]}]}
+  [m]
   (str "@view-transition " (css m)))
-
-;; Tests
-(at-view-transition {:navigation "auto"})
-
-(at-view-transition {:navigation "auto"
-                     :types      "slide"})
 
 
 ;; -----------------------------------------------------------------------------
@@ -1547,7 +1625,36 @@
 ;; -----------------------------------------------------------------------------
 
 
-(defn ^:public at-scope [prelude & args]
+(defn ^:public at-scope
+  {:examples [{:desc  "Basic scope with a root selector"
+               :forms '[[(at-scope "(.article-body)"
+                                   ["img" {:border           "5px solid black"
+                                           :background-color "goldenrod"}])
+                         "@scope (.article-body) {
+                           img {
+                             border: 5px solid black;
+                             background-color: goldenrod;
+                           }
+                         }"]]}
+              {:desc  "Donut scope with root and limit"
+               :forms '[[(at-scope "(.article-body) to (figure)"
+                                   ["img" {:border "5px solid black"}])
+                         "@scope (.article-body) to (figure) {
+                           img {
+                             border: 5px solid black;
+                           }
+                         }"]]}
+              {:desc  "Using the :scope pseudo-class"
+               :forms '[[(at-scope "(.feature)"
+                                   [":scope" {:background "rebeccapurple"
+                                              :color      "antiquewhite"}])
+                         "@scope (.feature) {
+                           :scope {
+                             background: rebeccapurple;
+                             color: antiquewhite;
+                           }
+                         }"]]}]}
+  [prelude & args]
   (str "@scope " prelude
        " {\n  "
        (->> args
@@ -1555,55 +1662,58 @@
             (join+indent-strings "  "))
        "\n}"))
 
-;; Tests
-(at-scope "(.card)"
-  ["p" {:color "gray"}])
 
-(at-scope "(.card) to (.card-body)"
-  ["p" {:color     "gray"
-        :line-height "1.6"}]
-  ["a" {:color "blue"}])
-
-(at-scope "(.light-scheme)"
-  [":scope" {:background "white"
-             :color      "black"}])
-
-
-(defn ^:public at-starting-style [& args]
+(defn ^:public at-starting-style
+  {:examples [{:desc  "Set starting values for a transition on first render"
+               :forms '[[(at-starting-style
+                           ["#target" {:background-color "transparent"}])
+                         "@starting-style {
+                           #target {
+                             background-color: transparent;
+                           }
+                         }"]]}
+              {:desc  "Animate a popover on open"
+               :forms '[[(at-starting-style
+                           ["[popover]:popover-open" {:opacity   "0"
+                                                      :transform "scaleX(0)"}])
+                         "@starting-style {
+                           [popover]:popover-open {
+                             opacity: 0;
+                             transform: scaleX(0);
+                           }
+                         }"]]}]}
+  [& args]
   (str "@starting-style {\n  "
        (->> args
             (mapv layer-arg)
             (join+indent-strings "  "))
        "\n}"))
 
-;; Tests
-(at-starting-style
-  [".fade-in" {:opacity   "0"
-               :transform "translateY(10px)"}])
-
-(at-starting-style
-  ["dialog[open]" {:opacity "0"}]
-  ["[popover]:popover-open" {:opacity   "0"
-                             :transform "scale(0.9)"}])
-
 
 ;; -----------------------------------------------------------------------------
 ;; @at-font-features-values (wrap nested rules)
 ;; -----------------------------------------------------------------------------
 
-(defn ^:public at-font-feature-values [font-family m]
+(defn ^:public at-font-feature-values
+  {:examples [{:desc  "Define a swash feature value"
+               :forms '[[(at-font-feature-values "\"Palatino Linotype\""
+                                                  {"@swash" {:fancy 2}})
+                         "@font-feature-values \"Palatino Linotype\" {
+                           @swash {
+                             fancy: 2;
+                           }
+                         }"]]}
+              {:desc  "Multiple feature value blocks"
+               :forms '[[(at-font-feature-values "\"Roboto\""
+                                                  {"@styleset"  {:nice-style 12}
+                                                   "@ornaments" {:fleurons 1}})
+                         "@font-feature-values \"Roboto\" {
+                           @styleset {
+                             nice-style: 12;
+                           }
+                           @ornaments {
+                             fleurons: 1;
+                           }
+                         }"]]}]}
+  [font-family m]
   (css (str "@font-feature-values " font-family) m))
-
-;; Tests
-(at-font-feature-values "\"Bongo\""
-  {"@swash" {:fancy 1}})
-
-(at-font-feature-values "\"Roboto\""
-  {"@stylistic"        {:alt-g 1}
-   "@styleset"         {:double-W 14 :sharp-S 20}
-   "@ornaments"        {:bullets 2 :fleurons 3}})
-
-(at-font-feature-values "\"MyFont\""
-  {"@swash"             {:fancy 1}
-   "@annotation"        {:circled 1}
-   "@character-variant" {:alpha 2}})
