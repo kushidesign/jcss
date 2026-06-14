@@ -36,9 +36,9 @@
 ;; stylesheet     (takes optional config map & and css/defcss calls)
 '(stylesheet
   {:out "file.css"}
-  (css ".foo" {:color :green})
+  (rule ".foo" {:color :green})
 
-  (css "#other-selector"
+  (rule "#other-selector"
        (array-map
         :.foo    :10px
         :.height :200px)))
@@ -138,7 +138,7 @@
                                     when->>
                                     when->]]
   ;;  [kushi.css.media :as media]
-   [kushi.css.terse :as shorthand]
+   [kushi.css.terse :as terse]
    [kushi.css.schemas :as schemas]
    [lasertag.core :as lasertag]
    [malli.core]
@@ -195,8 +195,10 @@
 (def breakpoints (atom media))
 
 (defn m->hydrated-mq [m]
-  (let [[k v] (first m)]
-    (str "@media(" (name k) ": " (name v) ")")))
+  (let [[k v] (first m)
+        s (when (and (nameable? k) (nameable? v))
+            (str (name k) ": " (name v)))]
+    (str "@media(" s ")")))
 
 (defn hydrated-breakpoints* [m]
   (->> media
@@ -254,7 +256,17 @@
              (contains? defs/at-rules)))))
 
 (defn- unwrap-quoted-symbol [x]
-  (if (and (list? x)
+  (or (some->> x
+               (when->> list?)
+               (when->> #(= 2 (count %)))
+               second
+               (when->> symbol?)
+               name
+               (str "'")
+               symbol)
+      x)
+
+  #_(if (and (list? x)
            (= 2 (count x))
            (symbol? (second x)))
     (->> x second name (str "'") symbol)
@@ -538,16 +550,15 @@
   (let [v (as-str v)
         p (as-str p)]
     (if-let [m (and (not (re-find #"[-: ]" v))
-                    (get-in shorthand/shorthand-syntax
+                    (get-in terse/shorthand-syntax
                             [:enums p]))]
       (get m v (runtime-vars-hydrated v))
       (runtime-vars-hydrated v))))
 
 
 (defn hydrated-prop
-  [v]
-  (let [s (name v)
-        m      shorthand/shorthand-syntax]
+  [s]
+  (let [m terse/shorthand-syntax]
     (if (and (not (str/index-of s "-"))
              (<= (count s) (:max-shorthand-len m)))
       (or (get-in m [1 s])
@@ -573,7 +584,7 @@
                   (hifi (->> media
                              keys
                              (mapv #(->> %
-                                         name
+                                         as-str
                                          (str "media/")
                                          keyword))
                              (into #{}))))))
@@ -583,13 +594,14 @@
    (if (schemas/valid? ::schemas/breakpoint prop)
      (if-let [m (get media
                      (keyword
-                      (name (if (string? prop)
-                              (keyword prop)
-                              prop))))]
+                      (as-str (if (string? prop)
+                                (keyword prop)
+                                prop))))]
        (m->hydrated-mq m)
        (do (unknown-breakpoint-warning prop)
            "@media not all"))
-     (-> prop name hydrated-prop))
+     (or (some-> prop (when-> nameable?) name hydrated-prop)
+         prop))
    #"_"
    " "))
 
@@ -913,57 +925,21 @@
 
 
 
-
-(defn normalized-args* [k args]
-  (let [[a b c] args]
-    (case k
-      ::schemas/ruleset
-      {:sel      a
-       :css-body b}
-
-      ::schemas/ruleset-with-options   ; <- ruleset with options
-      {:sel      b
-       :css-body c
-       :opts     a}
-
-      ::schemas/at-rule
-      {:css-body a}
-
-      ::schemas/at-rule-with-options   ; <- at-rule with options
-      {:sel      b
-       :css-body c
-       :opts     a}
-
-      ::schemas/css-block              ; <- just a css-block
-      {:css-body a}
-
-      ::schemas/css-block-with-options ; <- just a css-block, with options
-      {:css-body b
-       :opts     a})))
-
 (defn css-comment [comment]
   (when-not (-> comment str str/blank?)
-    (let [multi-line-comment? (some-> comment
-                                      (str/index-of "\n")
-                                      pos?)
-          lb                  (when multi-line-comment? "\n")]
-      (str "/* " lb comment lb " */\n"))))
-
-(defn semicolon-terminator-for-at-rules 
-  "Provide semicolon for at-rules that do not have a css body"
-  [sel]
-  ;; TODO use schemas for these
-  (when (some->> sel 
-                 (when->> nameable?)
-                 (re-find
-                  #"^@charset *$|^@import *|^@custom-media *"))
-    ";"))
+    (let [ml? (util/multi-line-str? comment)
+          lb                  (when ml? "\n")
+          comment (if ml? (util/str-ml comment) comment)]
+      (str "/* "
+           lb
+           comment
+           lb
+           (when-not ml? " ")
+           "*/\n"))))
 
 (defn- css-ruleset-str [m css-block-str]
-  (str (some-> m :opts :comment css-comment)
-       (some-> m :sel (str " "))
-       css-block-str
-       (some->> m :sel semicolon-terminator-for-at-rules)))
+  (str (some-> m :sel (str " "))
+       css-block-str))
 
 (defn- at-rule-schema-key [&form k]
   (when (contains? #{::schemas/at-rule-with-options
@@ -1080,14 +1056,14 @@
           (m/validator [:map [:desc :string] [:examples [:vector any?]]])
           (schemas/expand-form schemas/registry ::schemas/style-map2-entry)))))
 
-(defn- bad-style-map-entries [k2 &form args]
+(defn- bad-style-map-entries [k2 &form]
   (when-let [{:keys [new-style-map bad-entries]} (bad-entries k2 &form)]
     (let [conclusion-section-body
           (bling [:p (str/join "\n\n" bad-entries)]
                  [:br]
                  (when (< 1 (count bad-entries))
                    [:p.italic
-                    "Some of the above bad entries may be nested."])
+                    "Some of the bad entries above may be nested."])
                  [:p.italic "All entries must satisfy one of:"]
                  [:p (map-entry-specs)]
                  [:br]
@@ -1099,19 +1075,16 @@
                  [:p (hifi new-style-map)])
           
           omit-sections 
-          [:problem-value]
-
-          new-args
-          (concat (drop-last args) [new-style-map])]
+          [:problem-value]]
       {:conclusion-section-label "Bad style map entries:"
        :conclusion-section-body  conclusion-section-body
        :omit-sections            omit-sections
-       :new-args                 new-args})))
+       :new-map                  new-style-map})))
 
 
-(defn- resolve-form-meta [&form args]
+(defn- resolve-form-meta [&form opts]
   (if-let [m (when-not (meta &form)
-               (some-> args first (when-> map?) :at))]
+               (some-> opts (when-> map?) :at))]
     (with-meta &form m)
     &form))
 
@@ -1120,7 +1093,8 @@
                  (schemas/expand-form schemas/registry k2)
                  &form
                  (merge (meta &form) ; <- So we can get file, line, and column
-                        {:preamble-section-label "Failed schema:"
+                        {
+                         :preamble-section-label "Failed schema:"
                          :preamble-section-body  (hifi (keyword (str k2)))
                          :display-schema?        false
                          :callout-opts           {}}
@@ -1147,25 +1121,36 @@
                                           (str/join "\n\n"))))
     nil))
 
-;; Passed loose args parser, let's try to get a final validator)
-(defn css* [args &form]
-  ;; First, we use a Malli parser for a "loose" validation and narrowing based
-  ;; on the profile of the args. In the majority of cases, this will yield the 
-  ;; keyword of the loose schema in the registry that we can use to resolve
-  ;; another keyword which maps to a schema in the registry to use for the final
-  ;; validation. This final schema also has a pre-compiled validator, which will
-  ;; be used to validate the args. The staged validation strategy helps
-  ;; construct a more accurate warning if there is a problem with the args.
+(defn- dispatch
+  "Normalize args based on a loose validation key.
+   Dispatch to underlying impl."
+  [args k &form]
+  (let [normalized-args
+        (let [[a b] args]
+          (case k
+            (if (= k ::schemas/ruleset)
+              {:sel      a 
+               :css-body b}
+              {:css-body a})))
+
+        {:keys [css-body]
+         :as   m}
+        (assoc normalized-args
+               :&form
+               &form)]
+                (!? (css-ruleset-str m (css-block* css-body)))))
+
+(defn rule* [sel m &form opts]
   (try 
-    (let [&form (resolve-form-meta &form args)
+    (let [&form (resolve-form-meta (? &form) opts)
           k     (? (some-> &form schemas/css-args-schema-loose-parser :key))]
       (if-not k
-
         ;; Invalid args, did not even pass a loose args parser, so we have no idea
         ;; what the intention was. Print humanized report via
         ;; bling.explain/explain-malli. This report should give examples of various
         ;; args profiles.
-        (explain-level-1 &form)        (let [k2        (!? 'final-validator-key
+        (explain-level-1 &form)        
+        (let [k2        (? 'final-validator-key
                             (or (at-rule-schema-key &form k) k))
               validator (get schemas/css-sig-validator k2)]
           (if-not validator
@@ -1176,13 +1161,16 @@
                 (println &form))
 
             ;; Validator was found, validate and clean args
-            (let [valid? (validator &form)
-                  {:keys [new-args]
+            (let [
+                  valid? (validator &form)
+                  {:keys [new-style-map]
                    :as   bad-value-opts}
                   (when-not valid?
-                    (or (bad-style-map-entries k2 &form args)
+                    (or (bad-style-map-entries k2 &form)
                         ;; TODO - Add entries for other bad types if necessary
-                        ))] 
+                        ))
+                  ]
+
               ;; If not valid, print something
               (when-not valid?
                 (explain-level-2 k2 &form bad-value-opts))
@@ -1191,7 +1179,8 @@
               ;; a map based on the profile, dispatch to implementation.
               (let [{:keys [css-body]
                      :as   m}
-                    (assoc (? (normalized-args* k (or new-args args)))
+                    (assoc {:sel      sel
+                            :css-body (or new-style-map (? m))}
                            :&form
                            &form)]
                 (!? (css-ruleset-str m (css-block* css-body)))))))))
@@ -1214,20 +1203,19 @@
           :regex  #"^kushi\.css"})))))
 
 
-(defn ^:public css
-  "Returns a serialized css ruleset, with selector and potentially nested css
-   block.
+(defn ^:public rule
+  "Accepts a selector and a style-map.
 
-   Accepts multiple calling conventions (arities/argument profiles), which are
-   normalized to a single options map and forwarded to the underlying
-   implementation.
+   Returns a serialized css ruleset, with selector and potentially nested css
+   block.
 
    Examples:
    <Add some examples>"
-  [& args]
-  (css* args (apply list 'css args)))
+  ([sel m]
+   (rule* sel m (list 'rule sel m) nil))
+  ([sel m opts]
+   (rule* sel m (list 'rule sel m) opts)))
 
-(def rule css)
 
 (defmacro ^:public ?css-rule
   "Returns a serialized css ruleset, with selector and potentially nested css
@@ -1253,7 +1241,8 @@
     x
     (vector? x)
     (let [[sel m] x]
-      (css sel m))))
+      (css-ruleset-str {:sel sel :css-body m}
+                       (css-block* m)))))
 
 (defn- join+indent-strings [indent coll]
   (str/join (str "\n" indent)
@@ -1332,49 +1321,125 @@
 ;; -----------------------------------------------------------------------------
 ;; Conditional block at-rules (nestable, wrap other rules)
 ;; -----------------------------------------------------------------------------
-(defn- block-at-rules [s args]
-  (str "@layer " s
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
 
-(defn ^:public at-keyframes
-  {:examples [{:desc  "Simple from/to animation"
-               :forms '[[(keyframes "slide-in"
-                                    {:from {:transform "translateX(0%)"}
-                                     :to   {:transform "translateX(100%)"}})
-                         "@keyframes slide-in {
-                           from {
-                             transform: translateX(0%);
-                           }
-                           to {
-                             transform: translateX(100%);
-                           }
-                         }"]]}
-              {:desc  "Multi-step percentage animation"
-               :forms '[[(keyframes "fade-move"
-                                    {"0%"   {:opacity 0 :top "0"}
-                                     "50%"  {:opacity 1 :top "50px"}
-                                     "100%" {:opacity 0 :top "100px"}})
-                         "@keyframes fade-move {
-                           0% {
-                             opacity: 0;
-                             top: 0;
-                           }
-                           50% {
-                             opacity: 1;
-                             top: 50px;
-                           }
-                           100% {
-                             opacity: 0;
-                             top: 100px;
-                           }}"]]}]}
-  [s m]
-  (str "@keyframes " s
-       (css* [m] (apply list 'at-keyframes [m]))))
+(defn rule* [sel m &form opts]
+  (try 
+    (let [&form (resolve-form-meta &form opts)
+          k     (some-> &form schemas/css-args-schema-loose-parser :key)]
+      (if-not k
+        ;; Invalid args, did not even pass a loose args parser, so we have no idea
+        ;; what the intention was. Print humanized report via
+        ;; bling.explain/explain-malli. This report should give examples of various
+        ;; args profiles.
+        (explain-level-1 &form)        
+        (let [k2        (? 'final-validator-key
+                            (or (at-rule-schema-key &form k) k))
+              validator (get schemas/css-sig-validator k2)]
+          (if-not validator
 
+            ;; Warn if loose -> strict validation schemas or logic is broken.
+            ;; This is more a development warning, should not ever surface to user.
+            (do (println (str "No CSS args validator found for profile key: " k))
+                (println &form))
+
+            ;; Validator was found, validate and clean args
+            (let [
+                  valid? (validator &form)
+                  {:keys [new-style-map]
+                   :as   bad-value-opts}
+                  (when-not valid?
+                    (or (bad-style-map-entries k2 &form)
+                        ;; TODO - Add entries for other bad types if necessary
+                        ))
+                  ]
+
+              ;; If not valid, print something
+              (when-not valid?
+                (explain-level-2 k2 &form bad-value-opts))
+
+              ;; Normalize existing valid args, or new (cleaned) args into
+              ;; a map based on the profile, dispatch to implementation.
+              (let [{:keys [css-body]
+                     :as   m}
+                    (assoc {:sel      (as-str sel)
+                            :css-body (or new-style-map (? m))}
+                           :&form
+                           &form)]
+                (!? (css-ruleset-str m (css-block* css-body)))))))))
+    (catch
+     #?(:cljs js/Object :clj Throwable)
+     err
+      (do
+        (print err)
+        (fireworks.messaging/caught-exception
+         err
+         {:value  &form
+          :type   :error
+          :form   &form
+          ;; :form   (:quoted-fw-form err-opts)
+          ;; :header (or (some-> err-opts :header)
+          ;;             (some-> err-opts :fw-fnsym))
+          :line   (-> &form meta :line)
+          :column (-> &form meta :column)
+          :file   (str *ns*)
+          :regex  #"^kushi\.css"})))))
+
+(defn- block-at-rule
+  {:malli/schema [:cat
+                  [:enum 'at-layer 'at-media 'at-container 'at-scope]
+                  ::css-indentifier-name
+                  [:* [:or
+                       :string 
+                       ::schemas/style-map2-entry]]]}
+  [at-rule-id at-rule-id-name args]
+  (let [&form (apply list
+                     (get defs/at-rules-syms-by-id at-rule-id)
+                     at-rule-id-name
+                     args)
+        &form (resolve-form-meta &form nil)
+        k     (? (some-> &form schemas/css-args-schema-loose-parser :key))]
+    (if-not k
+      ;; Invalid args, did not even pass a loose args parser, so we have no idea
+      ;; what the intention was. Print humanized report via
+      ;; bling.explain/explain-malli. This report should give examples of various
+      ;; args profiles.
+      (explain-level-1 &form)        
+      (let [k2        (? 'final-validator-key
+                         (or (at-rule-schema-key &form k) k))
+            validator (get schemas/css-sig-validator k2)]
+        (if-not validator
+
+          ;; Warn if loose -> strict validation schemas or logic is broken.
+          ;; This is more a development warning, should not ever surface to user.
+          (do (println (str "No CSS args validator found for profile key: " k))
+              (println &form))
+
+          ;; Validator was found, validate and clean args
+          (let [
+                valid? (validator &form)
+                {:keys [new-style-map]
+                 :as   bad-value-opts}
+                (when-not valid?
+                  (or (bad-style-map-entries k2 &form)
+                      ;; TODO - Add entries for other bad types if necessary
+                      ))]
+
+            (!? bad-value-opts)
+            ;; If not valid, print something
+            (when-not valid?
+              (explain-level-2 k2 &form bad-value-opts))
+
+            ;; Normalize existing valid args, or new (cleaned) args into
+            ;; a map based on the profile, dispatch to implementation.
+            (str at-rule-id
+                 " " 
+                 at-rule-id-name
+                 " {\n  "
+                 (->> args
+                      (mapv layer-arg)
+                      (join+indent-strings "  "))
+                 "\n}")))))
+    ))
 
 
 (defn ^:public at-layer
@@ -1399,7 +1464,8 @@
                            }
                          }"]]}]}
   [s & args]
-  (str "@layer " s
+  (block-at-rule "@layer" s args)
+  #_(str "@layer " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1433,7 +1499,8 @@
                            }
                          }"]]}]}
   [s & args]
-  (str "@media " s
+  (block-at-rule "@media" s args)
+  #_(str "@media " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1468,7 +1535,8 @@
                            }
                          }"]]}]}
   [s & args]
-  (str "@supports " s
+  (block-at-rule "@media" s args)
+  #_(str "@supports " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1494,7 +1562,8 @@
                              }
                            }"]]}]}
   [s & args]
-  (str "@container " s
+  (block-at-rule "@media" s args)
+  #_(str "@container " s
        " {\n  "
        (->> args
             (mapv layer-arg)
@@ -1505,16 +1574,52 @@
 ;; Descriptor block at-rules (name + declaration map)
 ;; -----------------------------------------------------------------------------
 
+(defn ^:public at-keyframes
+  {:examples [{:desc  "Simple from/to animation"
+               :forms '[[(keyframes "slide-in"
+                                    {:from {:transform "translateX(0%)"}
+                                     :to   {:transform "translateX(100%)"}})
+                         "@keyframes slide-in {
+                           from {
+                             transform: translateX(0%);
+                           }
+                           to {
+                             transform: translateX(100%);
+                           }
+                         }"]]}
+              {:desc  "Multi-step percentage animation"
+               :forms '[[(keyframes "fade-move"
+                                    {"0%"   {:opacity 0 :top "0"}
+                                     "50%"  {:opacity 1 :top "50px"}
+                                     "100%" {:opacity 0 :top "100px"}})
+                         "@keyframes fade-move {
+                           0% {
+                             opacity: 0;
+                             top: 0;
+                           }
+                           50% {
+                             opacity: 1;
+                             top: 50px;
+                           }
+                           100% {
+                             opacity: 0;
+                             top: 100px;
+                           }}"]]}]}
+  [s m]
+  (str "@keyframes " s
+       (rule* nil m (list 'at-keyframes s m) nil)))
+
 
 (defn at-font-face 
   {:schema [:map]}
   [m]
   (str "@font-face "
-       (css (reduce-kv 
-             (fn [m k v]
-               (assoc m k (wrap-font-face-string-values k v)))
-             {}
-             m))))
+       (rule nil
+             (reduce-kv 
+              (fn [m k v]
+                (assoc m k (wrap-font-face-string-values k v)))
+              {}
+              m))))
 
 (defn ^:public at-counter-style
   {:examples [{:desc  "Cyclic counter with emoji symbol"
@@ -1537,8 +1642,8 @@
                            symbols: Ⓐ Ⓑ Ⓒ Ⓓ Ⓔ;
                            suffix: \" \";
                          }"]]}]}
-  [name m]
-  (str "@counter-style " name " " (css m)))
+  [s m]
+  (str "@counter-style " s " " (rule nil m)))
 
 
 (defn ^:public at-page
@@ -1564,9 +1669,9 @@
                            margin-right: 2in;
                          }"]]}]}
   ([m]
-   (str "@page " (css m)))
+   (str "@page " (rule nil m)))
   ([pseudo m]
-   (str "@page " pseudo " " (css m))))
+   (str "@page " pseudo " " (rule nil m))))
 
 
 (defn- wrap-property-syntax [k v]
@@ -1597,13 +1702,14 @@
                            inherits: true;
                            initial-value: 0px;
                          }"]]}]}
-  [name m]
-  (str "@property " name " "
-       (css (reduce-kv
-             (fn [acc k v]
-               (assoc acc k (wrap-property-syntax k v)))
-             {}
-             m))))
+  [s m]
+  (str "@property " s " "
+       (rule nil
+             (reduce-kv
+              (fn [acc k v]
+                (assoc acc k (wrap-property-syntax k v)))
+              {}
+              m))))
 
 
 (defn ^:public at-position-try
@@ -1625,8 +1731,8 @@
                            width: 100px;
                            margin-right: 10px;
                          }"]]}]}
-  [name m]
-  (str "@position-try " name " " (css m)))
+  [s m]
+  (str "@position-try " s " " (rule nil m)))
 
 
 (defn ^:public at-view-transition
@@ -1643,7 +1749,7 @@
                            types: slide;
                          }"]]}]}
   [m]
-  (str "@view-transition " (css m)))
+  (str "@view-transition " (rule nil m)))
 
 
 ;; -----------------------------------------------------------------------------
@@ -1680,13 +1786,8 @@
                              color: antiquewhite;
                            }
                          }"]]}]}
-  [prelude & args]
-  (str "@scope " prelude
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
+  [s & args]
+  (block-at-rule "@scope " s args))
 
 
 (defn ^:public at-starting-style
@@ -1742,4 +1843,4 @@
                            }
                          }"]]}]}
   [font-family m]
-  (css (str "@font-feature-values " font-family) m))
+  (rule nil (str "@font-feature-values " font-family) m))

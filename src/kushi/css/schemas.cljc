@@ -29,7 +29,7 @@
 (defn alts-exactly-one  [s] (str "[" s "]"))
 
 ;; A-Z is not really first char, but is used in something like:
-;; (css {"@supports(color: color-mix(in oklch, currentcolor, transparent))"
+;; (rule {"@supports(color: color-mix(in oklch, currentcolor, transparent))"
 ;;       {:--bordercolor :blue}}])
 (def css-prop-stack-first-char-allowables
   " 0-9a-zA-Z_\\-\\+\\>\\~\\*\\.\\#\\$\\@\\%")
@@ -70,6 +70,15 @@
 
 (def css-selector-re
   (re-pattern-be css-selector-re-base))
+
+(def css-identifier-name-re-base
+  "(?![\\d-])(?:[\\w-]|[^\\x00-\\x7F])+")
+
+(def css-identifier-name-re
+  (re-pattern-be css-identifier-name-re-base))
+
+(def css-identifier-name-for-at-layer-re
+  (re-pattern-be (str css-identifier-name-re-base "(?!\\." css-identifier-name-re-base ")*")))
 
 (def at-rule-re
   #"^at-.+$")
@@ -170,14 +179,20 @@
      [:or :keyword :string number?]
 
      ::css-double-quoted-string-value
-     [:and :string [:fn #(re-find (re-pattern-be css-double-quoted-string-value-re) %)]]
+     [:and
+      :string 
+      [:fn #(re-find (re-pattern-be css-double-quoted-string-value-re) %)]]
 
 
      ;; ## Schemas for css-selectors --------------------------------------------
      
      ::css-selector
-     [:re css-selector-re]
+     [:and
+      [:or string? symbol? keyword?]
+      [:fn #(fn css-selctor [] (re-find css-selector-re (name %)))]]
 
+     ::css-indentifier-name
+     [:re css-identifier-name-re]
 
      ;; ## Schemas for at-rules ----------------------------------------
      
@@ -191,13 +206,13 @@
             :must-start-with (mapv #(str "at-" %) defs/at-rules)}
        valid-at-rule]]
 
-     ::keyframe-selector
-     [:re {:examples ["@keyframes foo" "@keyframes foo-bar"]}
-      #"^@keyframes [a-zA-Z0-1_-]+.*$"]
-     #_[:and :string [:fn #(re-find #"^@keyframes [a-zA-Z0-1_-]+.*$" %)]]
+     ::at-keyframes-name
+     [:re {:examples ["@keyframes foo" "@keyframes foo-bar"  "@keyframes fooBar"]}
+      css-identifier-name-re]
 
-     ::layer-selector
-     [:and :string [:fn #(re-find #"^@layer [a-zA-Z0-1_-]+.*$" %)]]
+     ::at-layer-name
+     [:re {:examples ["@layer foo" "@layer foo.bar"]}
+      css-identifier-name-for-at-layer-re]
 
 
      ;; ## Schemas for css-values -----------------------------------------------
@@ -363,6 +378,12 @@
       ::breakpoint
       ::style-map2]
 
+     ::css-rule-tuple
+     [:and
+      {:desc "Represents a nested css ruleset"}
+      vector?
+      [:tuple ::css-selector ::style-map2]]
+
      ::style-map2-entry
      [:or
       ::css-prop+css-value
@@ -380,7 +401,6 @@
      ;; Look at kushi.css.schemas in OG kushi
      ::style-map2
      [:and 
-      
       :map
       [:fn valid-style-map?]]
 
@@ -408,38 +428,26 @@
      ;; ## Schemas for css-rule-call -------------------------------------------
      
      ::css-rule-call
-     [:fn #(and (list? %) (= 'css (nth % 0 nil)))]
+     [:fn #(and (list? %) (= 'rule (nth % 0 nil)))]
 
-     ;; ## Schemas for args to `css-rule` --------------------------------------
+     ;; ## Schemas for args to public functions --------------------------------
      
-
-     ;; most general
-     ::rule-like-with-options
-     [:cat [:= 'css] :map :string :map]
-
      ::rule-like
-     [:cat [:= 'css] :string :map]
+     [:cat [:= 'rule] :string :map]
 
      ;; ruleset
-     ::maybe-ruleset-with-options
-     [:cat [:= 'css] :map ::css-selector :map]
-
-     ::ruleset-with-options
-     [:cat [:= 'css] :map ::css-selector ::style-map2]
-
      ::maybe-ruleset
-     [:cat [:= 'css] ::css-selector :map]
+     [:cat [:= 'rule] :any :any]
 
      ::ruleset
-     [:cat [:= 'css] ::css-selector ::style-map2]
+     [:cat [:= 'rule] ::css-selector ::style-map2]
 
+     ;; css-block (just the block with no selector)
+     ::maybe-css-block
+     [:cat [:= 'rule] :map]
 
-     ;; at-rules
-     ::maybe-at-rule-with-options
-     [:cat ::at-rule-name :map [:or :map :string]]
-
-     ::at-rule-with-options
-     [:cat ::at-rule-name :map [:or :map :string]]
+     ::css-block
+     [:cat [:= 'rule] ::style-map2]
 
      ;; at-rules
      ::maybe-at-rule
@@ -448,79 +456,68 @@
      ::at-rule
      [:cat ::at-rule-name-strict [:or :map :string]]
 
-     ;; css-block (just the block with no selector)
-     ::maybe-css-block-with-options
-     [:cat [:= 'css] :map :map]
+     ::maybe-at-keyframes
+     [:cat [:= 'at-keyframes] [:* :any]]
+     
+     ::at-keyframes
+     [:cat [:= 'at-keyframes] ::at-keyframes-name ::keyframe-map]
 
-     ::css-block-with-options
-     [:cat [:= 'css] :map ::style-map2]
+     ::maybe-block-at-rule
+     [:cat
+      [:enum 'at-layer 'at-media 'at-container 'at-scope]
+      :string
+      [:+ any?]]
 
-     ::maybe-css-block
-     [:cat [:= 'css] :map]
-
-     ::css-block
-     [:cat [:= 'css] ::style-map2]
-
+     ::block-at-rule
+     [:cat
+      [:enum 'at-layer 'at-media 'at-container 'at-scope]
+      ::css-indentifier-name
+      [:* [:or
+           string? 
+           ::css-rule-tuple]]]
 
      ;; ## Schemas for arg to signatures to macros -------------------------
      ;; Keep these synced (count and order)
      
+     ;; This is where you add more specific validators
      ::css-args-schema
-     [:or ;; 
+     [:or 
       ::ruleset
-      ::ruleset-with-options
       ::at-keyframes              
-      ::at-keyframes-with-options
       ::at-rule              
-      ::at-rule-with-options
-      ::css-block
-      ::css-block-with-options]
+      ::block-at-rule
+      ::css-block]
 
      ::css-args-schema-loose
      [:orn ;; order matters - :at-rules need to come before ruleset
-      {:examples ['(css ".foo" {:color :red})
-                  '(css {:comment "my ruleset"}
-                        ".foo"
-                        {:&p {:color :black}})
+      {:examples ['(rule ".foo" {:color :red})
+                  '(rule {:comment "my ruleset"}
+                         ".foo"
+                         {:&p {:color :black}})
                   '(at-layer "foo"
-                             (css ".bar" {:color :black})
-                             (css ".baz" {:margin :2px}))
+                             (rule ".bar" {:color :black})
+                             (rule ".baz" {:margin :2px}))
                   '(at-keyframes "fade"
                                  {:from {:opacity 0} 
                                   :to   {:opacity 0}})]}
       [::ruleset                ::maybe-ruleset]
-      [::ruleset-with-options   ::maybe-ruleset-with-options]
+      [::at-keyframes           ::maybe-at-keyframes]
+      [::block-at-rule          ::maybe-block-at-rule]
       [::at-rule                ::maybe-at-rule]
-      [::at-rule-with-options   ::maybe-at-rule-with-options]
-      [::css-block              ::maybe-css-block]
-      [::css-block-with-options ::maybe-css-block-with-options]]
+      [::css-block              ::maybe-css-block]]
 
      ;; This is where you add more specific at-rules
      ::css-args-at-rule-narrower
      [:orn ;; order matters - :at-rules need to come last
       [::at-keyframes              ::maybe-at-keyframes]
-      [::at-keyframes-with-options ::maybe-at-keyframes-with-options]
-      [::at-rule                   ::maybe-at-rule]
-      [::at-rule-with-options      ::maybe-at-rule-with-options]]
+      [::block-at-rule             ::maybe-block-at-rule]
+      [::at-rule                   ::maybe-at-rule]]
 
      
      ::maybe-entry-with-style-map-value
      [:or
       ::maybe-css-prop-stack+style-map
       ::maybe-breakpoint+style-map]
-
-     ;; ## @at-keyframes -------------------------------------------------------
-     ::maybe-at-keyframes
-     [:cat [:= 'at-keyframes] ::keyframe-selector :map]
-     
-     ::at-keyframes
-     [:cat [:= 'at-keyframes] ::keyframe-selector ::keyframe-map]
-
-     ::maybe-at-keyframes-with-options
-     [:cat [:= 'at-keyframes] ::keyframe-selector :map]
-     
-     ::at-keyframes-with-options
-     [:cat [:= 'at-keyframes] :map ::keyframe-selector ::keyframe-map]
 
 
      ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
@@ -639,7 +636,7 @@
 ;;      [:tuple :string :map]
 
 ;;      ::kfs
-;;      [:cat [:= 'css] ::kf-selector [:+ ::kf]]
+;;      [:cat [:= 'rule] ::kf-selector [:+ ::kf]]
 ;;      })))
 
 (defn expand-form [registry form]

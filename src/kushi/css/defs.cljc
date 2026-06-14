@@ -181,3 +181,27 @@
     "position-try"
     "view-transition"})
 
+(def at-rules-syms-by-id
+  '{"@charset"             at-charset
+    "@import"              at-import
+    "@layer"               at-layer
+    "@namespace"           at-namespace
+    "@media"               at-media
+    "@supports"            at-supports
+    "@container"           at-container
+    "@font-face"           at-font-face
+    "@font-feature-values" at-font-feature-values
+    "@swash"               at-swash
+    "@ornaments"           at-ornaments
+    "@annotation"          at-annotation
+    "@stylistic"           at-stylistic
+    "@styleset"            at-styleset
+    "@character-variant"   at-character-variant
+    "@keyframes"           at-keyframes
+    "@counter-style"       at-counter-style
+    "@page"                at-page
+    "@property"            at-property
+    "@scope"               at-scope
+    "@starting-style"      at-starting-style
+    "@position-try"        at-position-try
+    "@view-transition"     at-view-transition})

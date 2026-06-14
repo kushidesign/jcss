@@ -100,7 +100,7 @@
   [s]
   (ml-str-with-adjusted-indentation s))
 
-(defn string-ml? [x]
+(defn multi-line-str? [x]
   (boolean (and (string? x) (re-find #"\n" x))))
 
 (defn ml-str->vec [s]
