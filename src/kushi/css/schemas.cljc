@@ -262,7 +262,8 @@
      ;; ## Schemas for css-props ------------------------------------------------
      
      ::css-prop-standard-potential
-     [:and ::s|kw [:fn #(re-find #"^-?[a-z-]+$" (name %))]]
+     [:and ::s|kw [:fn #(and (not (qualified-keyword? %))
+                             (re-find #"^-?[a-z-]+$" (name %)))]]
 
      ::css-custom-prop
      [:and ::s|kw [:fn #(str/starts-with? (name %) "--")]]
@@ -285,7 +286,7 @@
      [:and ::s|kw
       [:fn #(if (m/validate ::breakpoint % {:registry registry})
               true
-              (not (m/validate ::namespaced-kw % {:registry registry})))]
+              (not (qualified-keyword? %)))]
       [:fn #(and (or (str/starts-with? (name %) "&")
                      (str/starts-with? (name %) "@"))
                  (re-find css-prop-stack-re (name %)))]
@@ -390,6 +391,12 @@
       ::css-prop-stack+style-map
       ::breakpoint+style-map]
 
+     ::style-map2-entry-narrower
+     [:orn
+      [::css-prop+css-value ::css-prop+css-value]
+      [::css-prop-stack+style-map ::css-prop-stack+style-map]
+      [::breakpoint+style-map ::breakpoint+style-map]]
+
      ::style-map2-key
      [:or
       ::breakpoint
@@ -400,6 +407,12 @@
      ;; Maybe not use every? fn, instead use `:map-of`?
      ;; Look at kushi.css.schemas in OG kushi
      ::style-map2
+     #_[:map-of
+      [:or
+       ::css-prop-stack 
+       ::css-prop-standard-potential
+       ::breakpoint]
+      [:or ::css-value [:ref ::style-map2]]]
      [:and 
       :map
       [:fn valid-style-map?]]
@@ -639,17 +652,25 @@
 ;;      [:cat [:= 'rule] ::kf-selector [:+ ::kf]]
 ;;      })))
 
-(defn expand-form [registry form]
-  (cond
-    (qualified-keyword? form)
-    (if-let [s (mr/schema registry form)]
-      (expand-form registry (m/form (m/schema s {:registry registry})))
-      form)
+(defn expand-form
+  ([registry form]
+   (expand-form registry form #{}))
+  ([registry form seen]
+   (cond
+     (qualified-keyword? form)
+     (if (contains? seen form)
+       [:ref form]
+       (if-let [s (mr/schema registry form)]
+         (expand-form registry (m/form (m/schema s {:registry registry})) (conj seen form))
+         form))
 
-    (sequential? form)
-    (mapv #(expand-form registry %) form)
+     (and (sequential? form) (= :ref (first form)))
+     form  ;; don't touch :ref forms at all
 
-    :else form))
+     (sequential? form)
+     (mapv #(expand-form registry % seen) form)
+
+     :else form)))
 
 
 ;; ;; We want to validate a map like:

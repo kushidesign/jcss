@@ -4,6 +4,37 @@
 ;; Get wizard working
 
 
+;; Need to do bad-args inside explain-malli
+
+
+;; remove bad args inside machinery
+;; right before you pass to css-block*
+
+
+;; Force header "Bad arg to jcss.css/rule"
+
+
+;; Turn off validation
+
+
+;; Options from block-at-rule passed down
+
+
+;; POI zoom into certain area
+
+
+;; call stylesheet `css`
+
+
+;; options to `css`
+
+
+;; memoization?
+
+
+
+
+
 ;; Test validation logic with `_` in `[data=\"foo_bar\"]`
 
 
@@ -888,36 +919,40 @@
     ""
     coll)))
 
+
+(defn cleaned [coll]
+  coll)
+
 (defn css-block* [x]
   (if (string? x)
     x
     (let [grouped-css-declarations
           (->> x
+               cleaned
                pre-hydrated
                (postwalk hydrate-css-prop+val)
                vector
                top-level-maps->vecs
-               hydrated-stacks
-               )]
+               hydrated-stacks)]
       (str "{\n" (css-block-str grouped-css-declarations) "}"))))
 
 
-;;                AAA               PPPPPPPPPPPPPPPPP   IIIIIIIIII
-;;               A:::A              P::::::::::::::::P  I::::::::I
-;;              A:::::A             P::::::PPPPPP:::::P I::::::::I
-;;             A:::::::A            PP:::::P     P:::::PII::::::II
-;;            A:::::::::A             P::::P     P:::::P  I::::I  
-;;           A:::::A:::::A            P::::P     P:::::P  I::::I  
-;;          A:::::A A:::::A           P::::PPPPPP:::::P   I::::I  
-;;         A:::::A   A:::::A          P:::::::::::::PP    I::::I  
-;;        A:::::A     A:::::A         P::::PPPPPPPPP      I::::I  
-;;       A:::::AAAAAAAAA:::::A        P::::P              I::::I  
-;;      A:::::::::::::::::::::A       P::::P              I::::I  
-;;     A:::::AAAAAAAAAAAAA:::::A      P::::P              I::::I  
-;;    A:::::A             A:::::A   PP::::::PP          II::::::II
-;;   A:::::A               A:::::A  P::::::::P          I::::::::I
-;;  A:::::A                 A:::::A P::::::::P          I::::::::I
-;; AAAAAAA                   AAAAAAAPPPPPPPPPP          IIIIIIIIII
+;;                AAA                    PPPPPPPPPPPPPPPPP        IIIIIIIIII
+;;               A:::A                   P::::::::::::::::P       I::::::::I
+;;              A:::::A                  P::::::PPPPPP:::::P      I::::::::I
+;;             A:::::::A                 PP:::::P     P:::::P     II::::::II
+;;            A:::::::::A                  P::::P     P:::::P       I::::I  
+;;           A:::::A:::::A                 P::::P     P:::::P       I::::I  
+;;          A:::::A A:::::A                P::::PPPPPP:::::P        I::::I  
+;;         A:::::A   A:::::A               P:::::::::::::PP         I::::I  
+;;        A:::::A     A:::::A              P::::PPPPPPPPP           I::::I  
+;;       A:::::AAAAAAAAA:::::A             P::::P                   I::::I  
+;;      A:::::::::::::::::::::A            P::::P                   I::::I  
+;;     A:::::AAAAAAAAAAAAA:::::A           P::::P                   I::::I  
+;;    A:::::A             A:::::A        PP::::::PP               II::::::II
+;;   A:::::A               A:::::A       P::::::::P               I::::::::I
+;;  A:::::A                 A:::::A      P::::::::P               I::::::::I
+;; AAAAAAA                   AAAAAAA     PPPPPPPPPP               IIIIIIIIII
 ;; -----------------------------------------------------------------------------
 ;; Public API
 ;; -----------------------------------------------------------------------------
@@ -977,6 +1012,9 @@
       {:new-style-map (walk m)
        :bad-entries*  @evicted})))
 
+;; Use this to clean stylemaps,
+;; Also the keyframes map, but that needs to be handled differently
+;; Maybe before passed to css-block* ?
 (defn walk-validate
   "Walk `m` recursively, validating every map entry with `entry-valid?`.
    Returns {:result <cleaned-map> :evicted <vector-of-[k v]-pairs>}.
@@ -1090,16 +1128,16 @@
 
 (defn- explain-level-2 [k2 &form bad-value-opts]
   (explain-malli* 
-                 (schemas/expand-form schemas/registry k2)
-                 &form
-                 (merge (meta &form) ; <- So we can get file, line, and column
-                        {
-                         :preamble-section-label "Failed schema:"
-                         :preamble-section-body  (hifi (keyword (str k2)))
-                         :display-schema?        false
-                         :callout-opts           {}}
-                        ;; Get more options based on detailed validation
-                        bad-value-opts)))
+   (schemas/expand-form schemas/registry k2)
+   &form
+   (merge (meta &form) ; <- So we can get file, line, and column
+          {:registry               schemas/registry
+           :preamble-section-label "Failed schema:"
+           :preamble-section-body  (hifi (keyword (str k2)))
+           :display-schema?        false
+           :callout-opts           {}}
+          ;; Get more options based on detailed validation
+          bad-value-opts)))
 
 
 (defn- explain-level-1 [form-meta]
@@ -1120,25 +1158,6 @@
                                           (mapv #(hifi %))
                                           (str/join "\n\n"))))
     nil))
-
-(defn- dispatch
-  "Normalize args based on a loose validation key.
-   Dispatch to underlying impl."
-  [args k &form]
-  (let [normalized-args
-        (let [[a b] args]
-          (case k
-            (if (= k ::schemas/ruleset)
-              {:sel      a 
-               :css-body b}
-              {:css-body a})))
-
-        {:keys [css-body]
-         :as   m}
-        (assoc normalized-args
-               :&form
-               &form)]
-                (!? (css-ruleset-str m (css-block* css-body)))))
 
 (defn rule* [sel m &form opts]
   (try 
@@ -1354,17 +1373,17 @@
                   ]
 
               ;; If not valid, print something
+              (? bad-value-opts)
               (when-not valid?
-                (explain-level-2 k2 &form bad-value-opts))
+                (explain-level-2 k2 &form {} #_bad-value-opts))
 
               ;; Normalize existing valid args, or new (cleaned) args into
               ;; a map based on the profile, dispatch to implementation.
-              (let [{:keys [css-body]
-                     :as   m}
-                    (assoc {:sel      (as-str sel)
-                            :css-body (or new-style-map (? m))}
-                           :&form
-                           &form)]
+              (let [css-body (or new-style-map m)
+                    m        (assoc {:sel      (as-str sel)
+                                     :css-body css-body}
+                                    :&form
+                                    &form)]
                 (!? (css-ruleset-str m (css-block* css-body)))))))))
     (catch
      #?(:cljs js/Object :clj Throwable)
@@ -1397,15 +1416,15 @@
                      at-rule-id-name
                      args)
         &form (resolve-form-meta &form nil)
-        k     (? (some-> &form schemas/css-args-schema-loose-parser :key))]
+        k     (some-> &form schemas/css-args-schema-loose-parser :key)]
     (if-not k
       ;; Invalid args, did not even pass a loose args parser, so we have no idea
       ;; what the intention was. Print humanized report via
       ;; bling.explain/explain-malli. This report should give examples of various
       ;; args profiles.
       (explain-level-1 &form)        
-      (let [k2        (? 'final-validator-key
-                         (or (at-rule-schema-key &form k) k))
+      (let [k2        (!? 'final-validator-key
+                          (or (at-rule-schema-key &form k) k))
             validator (get schemas/css-sig-validator k2)]
         (if-not validator
 

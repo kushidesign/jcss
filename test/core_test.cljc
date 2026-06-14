@@ -3,6 +3,7 @@
                :cljs [cljs.test :refer-macros [deftest is testing]])
             [fireworks.core :refer [? !? ?> !?>]]
             [bling.explain :refer [explain-malli]]
+            [bling.core :refer [with-floating-label]]
             [bling.hifi :refer [hifi print-hifi]]
             [clojure.string :as str]
             [bling.core :refer [callout print-bling bling]]
@@ -329,7 +330,7 @@
             ["a" {:margin :10px}]))
 
 
-(? {:print-with printcss}
+#_(? {:print-with printcss}
    (at-layer 
     "gold"
    #_[".boo" {:color :blue
@@ -346,7 +347,26 @@
              :&p    {:color :black
                      33 :gold}}]))
 
+(? (rule ".foo" {:media/xsm 12
+                 :bgc   {:color :dude}
+                 :dude  :bl}))
 
+#_(? (m/validate ::schemas/css-prop-standard-potential :media/xsm))
+
+#_(println 
+ (-> (hifi '(at-layer "gold" [".foo" {12 :red}] "hey" 33 [:.foo {:color :blue}])
+           {:find [{:path  [2 1 12 :fireworks.highlight/map-key] 
+                    :class :highlight-error}
+                   {:path  [4] 
+                    :class :highlight-error}]})
+     (with-floating-label {:line-index  2
+                           :label-text  "<- Problem"
+                           :label-style {:color :red :font-style :italic}})
+     (with-floating-label {:line-index  4
+                           :label-text  "<- Problem"
+                           :label-style {:color :red :font-style :italic}})))
+
+;; (? ((m/parser ::schemas/style-map2-entry-narrower) [:media/xsm 12]))
 
 #_(? (rule :.foo {:color :blue :&p {:color :black 33 :gold}}))
 #_(explain-malli ::schemas/css-prop-stack+style-map
