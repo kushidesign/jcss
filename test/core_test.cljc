@@ -347,9 +347,22 @@
              :&p    {:color :black
                      33 :gold}}]))
 
-(? (rule ".foo" {:media/xsm 12
-                 :bgc   {:color :dude}
-                 :dude  :bl}))
+#_(? (at-keyframes 12
+                 {:10%  {:color :red
+                         12     :blue}
+                  :30%  {:color :white :w {:bold 3}}
+                  :blow {:bgc  :gold
+                         ;; 12 :gold
+                         :girl :yes}}))
+
+;; (? (m/validate ::schemas/css-selector "12"))
+;; (? ((m/validator ::schemas/css-selector) 12))
+
+(? (rule "12"
+         {:media/xsm {:color :blue
+                      :horus #{}}
+          :bgc       {:color :dude}
+          :dude      :bl}))
 
 #_(? (m/validate ::schemas/css-prop-standard-potential :media/xsm))
 

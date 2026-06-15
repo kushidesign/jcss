@@ -112,7 +112,7 @@
 ;; -----------------------------------------------------------------------------
 
 ;; ## Registry helpers ---------------------------------------------------------
-(defn named-enum [& xs]
+(defn named-enum [opts & xs]
   (->> xs
        (reduce 
         (fn [acc x]
@@ -124,7 +124,7 @@
                 (conj acc x (name x))))
         [])
        distinct
-       (into [:enum])))
+       (into [:enum opts])))
 
 (defn split-pair-on-space [s]
   (some-> s
@@ -158,6 +158,8 @@
         (when-> (subs s 3 end) 
                 defs/at-rules)))))
 
+(defn valid-css-selector? [x] (re-find css-selector-re (name x)))
+
 (def registry
   (mr/set-default-registry!
    (merge
@@ -188,11 +190,25 @@
      
      ::css-selector
      [:and
+      {:desc     (str
+                  "A string, keyword, or symbol."
+                  "\n"
+                  "- Represents a valid CSS selector"
+                  "\n"
+                  "- Satisfies: " css-selector-re
+                  "\n"
+                  "- A string is idiomatic")
+       :examples ["#foo" ".foo" :.foo ".foo.bar > li.baz:hover" "h1" ]}
       [:or string? symbol? keyword?]
-      [:fn #(fn css-selctor [] (re-find css-selector-re (name %)))]]
+      [:fn valid-css-selector?]]
 
      ::css-indentifier-name
-     [:re css-identifier-name-re]
+     [:re {:desc     (str "A valid CSS identifier name is:
+                       - A string with no spaces."
+                          "\n"
+                          "- Satisfies: " css-identifier-name-re)
+           :examples #{"foo" "foo-bar" "fooBar" "bar2"}}
+      css-identifier-name-re]
 
      ;; ## Schemas for at-rules ----------------------------------------
      
@@ -207,7 +223,8 @@
        valid-at-rule]]
 
      ::at-keyframes-name
-     [:re {:examples ["@keyframes foo" "@keyframes foo-bar"  "@keyframes fooBar"]}
+     [:re {:desc     "A string consisting of @keyframes + a valid CSS identifer name"
+           :examples ["@keyframes foo" "@keyframes foo-bar"  "@keyframes fooBar"]}
       css-identifier-name-re]
 
      ::at-layer-name
@@ -312,6 +329,7 @@
      ;; "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/timeline-range-name"
      ::timeline-range-name
      (named-enum
+      {}
       :cover         
       :contain       
       :entry         
@@ -322,15 +340,22 @@
      
 
      ::keyframe-ident
-     (named-enum :from :to)
+     (named-enum {:desc     "Either `from` or `to`.
+                             `from` is 0%, `to` is 100%"
+                  :examples [:from "from" :to "to"]}
+                 :from :to )
 
      ::keyframe-percentage
-     [:and ::s|kw
-      [:fn {:examples [:69%  "42%"]} keyframe-percentage-re-find ]]
+     [:and 
+      ::s|kw
+      [:fn {:desc     "A percentage value"
+            :examples [:69%  "42%"]} keyframe-percentage-re-find ]]
 
      ::timeline-range-name+percentage
      [:fn
-      {:examples ["cover 0%" "contain 69%"]}
+      {:desc     "A percentage through the animation-range
+                  at which the keyframe should occur."
+       :examples #{"cover 0%" "contain 69%"}}
       timeline-range-name+percentage]
 
      ::keyframe-name
@@ -340,6 +365,9 @@
       ::timeline-range-name+percentage]
 
      ::keyframe-map
+     [:map-of ::keyframe-name ::style-map2]
+
+     ::keyframe-entry
      [:map-of ::keyframe-name ::style-map2]
 
      ;; ## Schemas for style-maps -----------------------------------------------
@@ -408,11 +436,11 @@
      ;; Look at kushi.css.schemas in OG kushi
      ::style-map2
      #_[:map-of
-      [:or
-       ::css-prop-stack 
-       ::css-prop-standard-potential
-       ::breakpoint]
-      [:or ::css-value [:ref ::style-map2]]]
+        [:or
+         ::css-prop-stack 
+         ::css-prop-standard-potential
+         ::breakpoint]
+        [:or ::css-value [:ref ::style-map2]]]
      [:and 
       :map
       [:fn valid-style-map?]]
@@ -556,6 +584,9 @@
      
 (def maybe-entry-with-style-map-value-validator
   (m/validator ::maybe-entry-with-style-map-value {:registry registry}))
+
+(def keyframe-name-validator
+  (m/validator ::keyframe-name {:registry registry}))
 
 (defn orn-ks [registry k]
   (->> (m/schema k {:registry registry})
