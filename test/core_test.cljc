@@ -342,8 +342,26 @@
 
   (testing "nested p"
     (is (=
-         (rule ".foo" {:&p {:color :red}})
-         ".foo {\n  &p {\n    color: red;\n  }\n}")))
+         (rule ".foo" {"& p" {:color :red}})
+         ".foo {\n  & p {\n    color: red;\n  }\n}"))
+    (is (=
+         (rule ".foo" {:&_p {:color :red}})
+         ".foo {\n  & p {\n    color: red;\n  }\n}")))
+
+  (testing "nesting selector after a compound selector"
+    (is (=
+         (rule ".foo" {:p& {:color :red}})
+         ".foo {\n  p& {\n    color: red;\n  }\n}"))
+    (is (=
+         (rule ".foo" {:.bar& {:color :red}})
+         ".foo {\n  .bar& {\n    color: red;\n  }\n}")))
+
+  (testing "nesting selector glued to a type selector is an invalid entry"
+    (doseq [k [:&p "&p" :&-foo :&li>p]]
+      (is (=
+           (:result (capture (rule ".foo" {:color :red k {:color :gold}})))
+           ".foo {\n  color: red;\n}")
+          (str k))))
 
   (testing "pseudo"
     (is (=
@@ -421,6 +439,14 @@
                                  :s     {:color :blue}})))
          "{\n  color: red;\n}")))
 
+  (testing "single style map, &p entry is stripped like :s"
+    (is (=
+         (:result (capture (css ".foo"
+                                {:color :red
+                                 :s     {:color :red}
+                                 :&p    {:color :gold}})))
+         ".foo {\n  color: red;\n}")))
+
   (testing "single non-map, non-at-rule arg returns nil and reports"
     (is (nil? (:result (capture (css ".foo"))))))
 
@@ -486,11 +512,20 @@
                           {:color :silver}
                           :&:focus
                           {:color :silver}}))
+(!? {:print-with print-css}
+    (css ".foo"
+         {:color :red
+          :s     {:color :red}
+          "p &"  {:color :gold}}))
 
-(? (css
-    "@keyframes yspinner"
-    {:0%   {:transform "rotateY(0deg)"}
-     :100% {:transform "rotateY(360deg)"}}))
+(? {:print-with print-css}
+   (css ".foo"
+        {"a & .gold" {:color :gold}}))
+
+(!? (css
+     "@keyframes yspinner"
+     {:0%   {:transform "rotateY(0deg)"}
+      :100% {:transform "rotateY(360deg)"}}))
 
 #_(? (css {:color      :red
            :text-align :center

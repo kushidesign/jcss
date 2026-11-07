@@ -62,6 +62,13 @@
 (def css-prop-stack-re
   (re-pattern-be css-prop-stack-re-base))
 
+(def nesting-selector-glued-to-ident-re
+  "Matches `&` immediately followed by an identifier-start char, e.g. `&p`
+   or `&-foo`. Invalid in CSS nesting, because a type selector must come
+   first in a compound selector. `_` is excluded because it hydrates to a
+   space (`&_p` => `& p`)."
+  #"&[a-zA-Z\-\u0080-\uFFFF]")
+
 
 ;; ## Helper regexps -----------------------------------------------------------
 
@@ -305,15 +312,20 @@
      [:fn #(re-find #"^:?media/[a-zA-Z0-9-_\.\?\+\*]+$" (str %))]
 
      ;; Nesting property — always takes a map.
-     ;; e.g. "&p", "&li>p:hover", "@supports..."
+     ;; e.g. "&:hover", "& p", "&>p:hover", "@supports..."
+     ;; Also ok: "p&", ".foo&" (`&` after a compound selector)
+     ;; Not allowed: "&p" (type selector glued to `&`)
      ::css-prop-stack
      [:and ::s|kw
       [:fn #(if (m/validate ::breakpoint % {:registry registry})
               true
               (not (qualified-keyword? %)))]
-      [:fn #(and (or (str/starts-with? (name %) "&")
+      [:fn #(and (or (str/includes? (name %) "&")
                      (str/starts-with? (name %) "@"))
                  (re-find css-prop-stack-re (name %)))]
+      [:fn #(not (re-find nesting-selector-glued-to-ident-re
+                          ;; ignore attribute selector contents
+                          (str/replace (name %) #"\[[^\]]*\]" "[]")))]
       [:fn #(not (m/validate ::bare-pseudo-class % {:registry registry}))]]
 
      ::css-prop-for-style-attribute
@@ -394,7 +406,7 @@
      ::css-prop-stack+style-map
      [:tuple
       {:desc     "Nested CSS selector + style map"
-       :examples [[:&p {:color :red}]
+       :examples [[:&:hover {:color :red}]
                   [:.foo {:color :red}]
                   ["& li:not(.bar)" {:color :blue}]]}
       ::css-prop-stack
@@ -535,7 +547,7 @@
       {:examples ['(rule ".foo" {:color :red})
                   '(rule {:comment "my ruleset"}
                          ".foo"
-                         {:&p {:color :black}})
+                         {:&:hover {:color :black}})
                   '(at-layer "foo"
                              (rule ".bar" {:color :black})
                              (rule ".baz" {:margin :2px}))

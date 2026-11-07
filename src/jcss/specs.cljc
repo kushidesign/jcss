@@ -275,7 +275,7 @@
   #(re-find #"^:?media/[a-zA-Z0-9-_\.\?\+\*]+$" (str %)))
 
 ;; This is a "nesting" property - always takes a map.
-;; e.g. "&p", "&li>p:hover" "@supports..."
+;; e.g. "&:hover", "& p", "@supports..."
 (s/def ::css-prop-stack
   (s/and ::s|kw
          

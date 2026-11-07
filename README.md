@@ -11,6 +11,7 @@ It is a general purpose library with a focus on simplicity, flexibility, and per
 ### Key features:
 - Define styles with Clojure hashmap syntax 
 - Produces modern (2026), standardized, idiomatic, nested CSS
+- Rich, robust, actionable humanized warnings.
 - Simplified syntax for CSS vars
 - List notation for CSS functions
 - Prefix notation for `calc` CSS function
@@ -48,7 +49,7 @@ Some basic call signature examples to demonstrate the syntax. All examples retur
 ;; Nesting
 (css ".foo"
      {:color   :red
-      :&p      {:color :green}
+      :&_p     {:color :green}
       :&:hover {:color :blue}}
              
 
@@ -107,7 +108,7 @@ Some basic call signature examples to demonstrate the syntax. All examples retur
 
 ;; Strings are ok too (sometimes required)
 (css ".foo" 
-     {"&p:not(.bar)" {"border" "1px solid black"}})
+     {"& p:not(.bar)" {"border" "1px solid black"}})
 
 
 ;; Optional terse syntax for common properties
@@ -324,31 +325,27 @@ The above example produces the following css:
 ```Clojure
 (css .foo 
     {:color   :silver
-     :&p      {:color :black})
+     "& p"    {:color :black})
 ```
 produces:
 ```css
 .foo {
   color: silver;
-  &p {
+  & p {
     color: black;
   }
 }
 ```
-Note the difference in output between `"&span" ` and `"& span"`
+Note that `&` must not be followed directly by an element name. `"&span"` is not valid nested CSS, so it is reported and left out of the output. Use `"& span"` instead:
 ```Clojure
 (css .foo 
     {:color   :silver
-     "&span"      {:color :black}
-     "& span"     {:color :red})
+     "& span" {:color :red}})
 ```
 Produces:
 ```css
 .foo {
   color: silver;
-  &span {
-    color: black;
-  }
   & span {
     color: red;
   }
@@ -356,12 +353,11 @@ Produces:
 ;; <p class="foo">black text <span>red text</span></div> 
 ```
 
-If you want to use keywords with the above example, you can use underscores:
+If you want to use keywords with the above example, you can use underscores in place of spaces:
 ```Clojure
 (css .foo 
     {:color   :silver
-     :&span      {:color :black}
-     :&_span     {:color :red})
+     :&_span  {:color :red}})
 ```
 
 You can nest as deep as you want:
@@ -538,7 +534,7 @@ If, for some reason, you want to disable this ordering, you can do so ala-carte 
 ```clojure
 (css ".foo"
      (array-map
-      :&p {:color :red}
+      :&:hover {:color :red}
       "@media screen and (min-width: 768px)" {:color :red}
       :color :black
       :padding :10px))
