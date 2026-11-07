@@ -32,3 +32,13 @@
 - **Task**: Tests with real expected output for css dispatch and every at-keyframes example.
 - **Outcome**: css-dispatch tests now assert literal expected strings. New `at-keyframes-examples` deftest (JVM only) runs each `:examples` form from the fn metadata and compares to `str-ml`-normalized expected. Found and fixed: keyframes were string-sorted (0%, 100%, 50%), now sorted by timeline offset via `keyframe-offset` in `sorted-other`. Fixed `}}` typo in multi-step example. 33 assertions pass.
 - **Key Files Changed**: src/jcss/api.cljc, test/core_test.cljc
+
+### Session: 2026-11-06 - Night (cont.)
+- **Task**: Single-arity `(css m)` with a style map dispatches to `css-block*`.
+- **Outcome**: Added `css-block-from-map` (validates against `::style-map2`, reports and strips bad entries via `cleaned-map` as `jcss.api/css`) and `css-with-selector`. `css` is now `([x] [sel & args])`. Two new assertions, 35 pass.
+- **Key Files Changed**: src/jcss/api.cljc, test/core_test.cljc
+
+### Session: 2026-11-06 - Night (cont.)
+- **Task**: Fix single-arity `css` with a non-map arg (threw ArityException via `rule`).
+- **Outcome**: Single arity now: map -> `css-block-from-map`, at-rule selector -> `dispatch-at-rule` (statement at-rules like @import), else -> `invalid-args-report` with `css-usage-forms`, returns nil. Extracted `invalid-args-report` from `invalid-args-shape-report`. Removed `css-with-selector`. 36 assertions pass.
+- **Key Files Changed**: src/jcss/api.cljc, test/core_test.cljc

@@ -1920,17 +1920,11 @@
         :margin-inline-start   margin-inline-start})))
     nil))
 
-(defn- invalid-args-shape-report
-  "Prints a report for a call to a supported at-rule whose args have the wrong
-   shape, with usage examples from the implementation's :examples metadata."
-  [user-form fq-fn-sym impl-var]
-  (let [margin-inline-start (:margin-inline-start callout-config)
-        usage-forms         (->> impl-var
-                                 meta
-                                 :examples
-                                 (mapcat :forms)
-                                 (map first)
-                                 (filter #(= 'css (first %))))]
+(defn- invalid-args-report
+  "Prints a report for a call whose args have the wrong shape, followed by
+   `usage-forms` as examples."
+  [user-form fq-fn-sym usage-forms]
+  (let [margin-inline-start (:margin-inline-start callout-config)]
     (callout
      callout-config
      (bling
@@ -1944,6 +1938,19 @@
                     (map #(hifi % {:margin-inline-start margin-inline-start})
                          usage-forms))]))
     nil))
+
+(defn- invalid-args-shape-report
+  "Prints a report for a call to a supported at-rule whose args have the wrong
+   shape, with usage examples from the implementation's :examples metadata."
+  [user-form fq-fn-sym impl-var]
+  (invalid-args-report user-form
+                       fq-fn-sym
+                       (->> impl-var
+                            meta
+                            :examples
+                            (mapcat :forms)
+                            (map first)
+                            (filter #(= 'css (first %))))))
 
 (defn- dispatch-at-rule [sel args]
   (let [user-form (apply list 'css sel args)
@@ -1984,19 +1991,48 @@
           (do (println (str "At-rule not yet supported via jcss.api/css: " k2))
               (println form)))))))
 
+(defn- css-block-from-map
+  "Validates style map `m`, reporting and stripping invalid entries, and
+   returns a serialized css block with no selector."
+  [m]
+  (css-block*
+   (if (or (not validate?) (m/validate ::schemas/style-map2 m))
+     m
+     (cleaned-map {:m         m
+                   :form      (list 'css m)
+                   :fq-fn-sym 'jcss.api/css}))))
+
+(def ^:private css-usage-forms
+  '[(css {:color :red})
+    (css ".foo" {:color :red})
+    (css "@keyframes fade" {:from {:opacity 0} :to {:opacity 1}})
+    (css "@import url(foo.css)")])
+
 (defn ^:public css
-  "Accepts a selector and args.
+  "Accepts a selector and args, or a single style map.
+
+   With a single style map, returns a serialized css block with no selector.
 
    If the selector starts with `@`, dispatches to the matching at-rule
-   implementation, otherwise returns a serialized css ruleset.
+   implementation. Statement at-rules such as `@import` take no args beyond
+   the selector. Otherwise returns a serialized css ruleset.
 
    Examples:
+   (css {:color :red})
    (css \".foo\" {:color :red})
-   (css \"@keyframes fade\" {:from {:opacity 0} :to {:opacity 1}})"
-  [sel & args]
-  (if (at-rule-selector? sel)
-    (dispatch-at-rule sel args)
-    (apply rule sel args)))
+   (css \"@keyframes fade\" {:from {:opacity 0} :to {:opacity 1}})
+   (css \"@import url(foo.css)\")"
+  ([x]
+   (cond
+     (map? x)              (css-block-from-map x)
+     (at-rule-selector? x) (dispatch-at-rule x nil)
+     :else                 (invalid-args-report (list 'css x)
+                                                'jcss.api/css
+                                                css-usage-forms)))
+  ([sel & args]
+   (if (at-rule-selector? sel)
+     (dispatch-at-rule sel args)
+     (apply rule sel args))))
 
 
 

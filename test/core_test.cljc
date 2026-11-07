@@ -260,6 +260,20 @@
            "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
 (deftest css-dispatch
+  (testing "single style map returns a css block"
+    (is (=
+         (css {:color :red})
+         "{\n  color: red;\n}")))
+
+  (testing "single style map, bad entry is stripped"
+    (is (=
+         (css {:color :red
+               :s     {:color :blue}})
+         "{\n  color: red;\n}")))
+
+  (testing "single non-map, non-at-rule arg returns nil and prints a report"
+    (is (nil? (css ".foo"))))
+
   (testing "ruleset"
     (is (=
          (css ".foo" {:color :red})
