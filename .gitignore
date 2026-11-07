@@ -22,3 +22,6 @@ node_modules/*
 
 # Fireworks inline-result cache
 .fireworks/
+
+# Claude session log lives outside the repo
+.claude/session-log.md

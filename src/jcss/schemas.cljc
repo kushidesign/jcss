@@ -83,6 +83,11 @@
 (def at-rule-re
   #"^at-.+$")
 
+;; Captures the at-rule name and the (trimmed) prelude, e.g.
+;; "@keyframes  fade" -> ["@keyframes  fade" "keyframes" "fade"]
+(def at-rule-selector-re
+  #"^@([a-zA-Z-]+)(?:\s+(\S.*?))?\s*$")
+
 (def classname-with-dot-re
   #"^\.\D[^\:\s]*$")
 
@@ -219,9 +224,16 @@
             :must-start-with (mapv #(str "at-" %) jcss.data/at-rules)}
        valid-at-rule]]
 
+     ::at-rule-selector
+     [:re {:desc     "A string that starts with @ and a CSS at-rule name,
+                       optionally followed by a space and the rest of the
+                       at-rule, e.g. a name or condition."
+           :examples ["@keyframes fade" "@layer base" "@media (min-width: 768px)"]}
+      at-rule-selector-re]
+
      ::at-keyframes-name
-     [:re {:desc     "A string consisting of @keyframes + a valid CSS identifer name"
-           :examples ["@keyframes foo" "@keyframes foo-bar"  "@keyframes fooBar"]}
+     [:re {:desc     "A valid CSS identifier name, used as the @keyframes name"
+           :examples ["foo" "foo-bar" "fooBar"]}
       css-identifier-name-re]
 
      ::at-layer-name
@@ -487,7 +499,7 @@
      [:cat ::at-rule-name-strict [:or :map :string]]
 
      ::maybe-at-keyframes
-     [:cat [:= 'at-keyframes] [:* :any]]
+     [:cat [:= 'at-keyframes] :any :any]
 
      ::at-keyframes
      [:cat [:= 'at-keyframes] ::at-keyframes-name ::keyframe-map]
@@ -527,9 +539,9 @@
                   '(at-layer "foo"
                              (rule ".bar" {:color :black})
                              (rule ".baz" {:margin :2px}))
-                  '(at-keyframes "fade"
-                                 {:from {:opacity 0}
-                                  :to   {:opacity 0}})]}
+                  '(css "@keyframes fade"
+                        {:from {:opacity 0}
+                         :to   {:opacity 1}})]}
       [::ruleset                ::maybe-ruleset]
       [::at-keyframes           ::maybe-at-keyframes]
       [::block-at-rule          ::maybe-block-at-rule]

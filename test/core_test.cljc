@@ -13,9 +13,9 @@
             [lasertag.core]
             [jcss.schemas :as schemas]
             [malli.core :as m]
-            [jcss.util :refer [when-> when->>]]
+            [jcss.util :refer [when-> when->> str-ml]]
             [cssyes.core :refer [printcss]]
-            [jcss.api :refer [css-comment at-keyframes at-font-face at-layer stylesheet rule #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer stylesheet rule #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -259,6 +259,47 @@
             [:100% {:transform "rotateY(360deg)"}])
            "@keyframes yspinner {\n  0% {\n    transform: rotateY(0deg);\n  }\n  100% {\n    transform: rotateY(360deg);\n  }\n}"))))
 
+(deftest css-dispatch
+  (testing "ruleset"
+    (is (=
+         (css ".foo" {:color :red})
+         ".foo {\n  color: red;\n}")))
+
+  (testing "@keyframes dispatches to at-keyframes"
+    (let [expected "@keyframes fade {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}"]
+      (is (=
+           (css "@keyframes fade" {:from {:opacity 0}
+                                   :to   {:opacity 1}})
+           expected))
+      (is (=
+           (at-keyframes "fade" {:from {:opacity 0}
+                                 :to   {:opacity 1}})
+           expected))))
+
+  (testing "unknown at-rule returns nil and prints a report"
+    (is (nil? (css "@nonsense foo" {}))))
+
+  (testing "extra whitespace in at-rule selector is trimmed"
+    (is (=
+         (css "@keyframes  fade " {:from {:opacity 0}})
+         "@keyframes fade {\n  from {\n    opacity: 0;\n  }\n}")))
+
+  (testing "invalid @keyframes name returns nil and prints a report"
+    (is (nil? (css "@keyframes 12" {:from {:opacity 0}})))))
+
+;; Checks every example in the :examples metadata of at-keyframes against the
+;; actual output. Expected strings are indented for readability in the source,
+;; so they are normalized with str-ml. JVM only, because it resolves the
+;; example's fn symbol with ns-resolve.
+#?(:clj
+   (deftest at-keyframes-examples
+     (doseq [{:keys [desc forms]} (:examples (meta #'at-keyframes))
+             [form expected]      forms]
+       (testing desc
+         (is (=
+              (apply (ns-resolve 'jcss.api (first form)) (rest form))
+              (str-ml expected)))))))
+
 #_(printcss (rule ".foo" {:media/xl                                         {:color :orange}
                           :media/sm                                         {:color :blue}
                           "@supports(color: color-mix(in oklch, red, red))" {:color :blue}
@@ -272,11 +313,15 @@
                           {:color :silver}
                           :&:focus
                           {:color :silver}}))
-(? (rule
+
+(? (css
     "@keyframes yspinner"
     {:0%   {:transform "rotateY(0deg)"}
      :100% {:transform "rotateY(360deg)"}}))
 
+#_(? (css {:color      :red
+           :text-align :center
+           :fs         :18px}))
 
 (defn printcss+ [label s]
   (print-bling [:bold.gray-bg.white (str " " label " ")])

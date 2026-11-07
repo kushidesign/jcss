@@ -10,3 +10,25 @@
 - **Outcome**: Deleted justfile and script/ (test.bb, generate_tests.bb, snapshot.bb). Fixed dev/test_gen.cljc to skip forms inside `#_`. Added `bb snapshot` task (defaults to jcss.api/rule core-test). Checked that it restores a deliberately wrong expected value. Renamed default-kushi-responsive to default-breakpoints. Nothing committed.
 - **Key Files Changed**: dev/test_gen.cljc, bb.edn, src/jcss/api.cljc, justfile and script/ (deleted)
 - **Notes**: Snapshot runner crashed before the fix on a `#_(testing "keyframes" ...)` block that uses the old vector keyframes syntax.
+
+### Session: 2026-11-06 - Night
+- **Task**: Step 2 of plan: catch-all `css` fn that dispatches @keyframes to `at-keyframes`.
+- **Outcome**: Added `css`, `dispatch-at-rule`, `at-rule-form`, `at-rule-impls`, `invalid-args-shape-report` in jcss.api. `at-keyframes` gained an opts arity (`:form`, `:fq-fn-sym`) so reports show the user's `(css ...)` call. Tightened `::maybe-at-keyframes` to exactly 2 args. Fixed stray example text in `::css-args-schema-loose`. Added `css-dispatch` deftest (not run). Probed behavior in a JVM: all cases correct.
+- **Key Files Changed**: src/jcss/api.cljc, src/jcss/schemas.cljc, test/core_test.cljc
+- **Notes**: bling `explain-malli*` throws IndexOutOfBoundsException on malli end-of-input errors (missing/extra args), so wrong-arity calls use a custom callout instead. Local bling has leftover debug taps in bling.explain (lines ~104, ~431).
+
+### Session: 2026-11-06 - Night (cont.)
+- **Task**: Harden at-rule selector handling in `css` dispatch.
+- **Outcome**: Added `at-rule-selector-re` + `::at-rule-selector` schema. `css` validates the selector before splitting (new selector report). Prelude is trimmed. `at-keyframes` returns nil on an invalid name. `cleaned-map` now uses its `:name-validator`. Fixed `example-values-label` / `examples-values-label` key mismatch so "must satisfy" labels render. Fixed stale `::at-keyframes-name` desc and pointed `at-keyframes-name-specs` at it. Tests: 29 assertions pass.
+- **Key Files Changed**: src/jcss/api.cljc, src/jcss/schemas.cljc, test/core_test.cljc
+
+### Session: 2026-11-06 - Night (cont.)
+- **Task**: Move session log out of version control.
+- **Outcome**: Moved to ~/.claude/projects/-Users-jc-Dropbox-Dev-kushi-kushi-css/session-log.md. Updated CLAUDE.md paths, added .claude/session-log.md to .gitignore.
+- **Key Files Changed**: CLAUDE.md, .gitignore
+- **Update**: Moved back into the project at .claude/session-log.md, gitignored (relative path survives folder renames).
+
+### Session: 2026-11-06 - Night (cont.)
+- **Task**: Tests with real expected output for css dispatch and every at-keyframes example.
+- **Outcome**: css-dispatch tests now assert literal expected strings. New `at-keyframes-examples` deftest (JVM only) runs each `:examples` form from the fn metadata and compares to `str-ml`-normalized expected. Found and fixed: keyframes were string-sorted (0%, 100%, 50%), now sorted by timeline offset via `keyframe-offset` in `sorted-other`. Fixed `}}` typo in multi-step example. 33 assertions pass.
+- **Key Files Changed**: src/jcss/api.cljc, test/core_test.cljc

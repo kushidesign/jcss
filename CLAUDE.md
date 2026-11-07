@@ -10,7 +10,7 @@ Don't run any tests during development unless instructed to. User will usually p
 
 ## Session Logging
 
-At the end of each session, Claude should save a summary of work completed to `.claude/session-log.md` using the following format:
+At the end of each session, Claude should save a summary of work completed to `.claude/session-log.md` (gitignored, not in version control) using the following format:
 
 ### Session: [Date - Time]
 - **Task**: [Brief description of what was asked]
@@ -22,7 +22,7 @@ Append new entries to the end of the file. Keep entries concise (2-4 lines per t
 
 When asked to "log session" or at natural breakpoints, write these summaries without being asked.
 
-At the end of each session, before exiting, append a summary entry to `.claude/session-log.md`.
+At the end of each session, before exiting, append a summary entry to `.claude/session-log.md` (gitignored, not in version control).
 
 
 ## Prompt Queue Workflow

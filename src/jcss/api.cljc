@@ -307,7 +307,12 @@
 (def at-keyframes-name-specs
   "All the relevant subforms within the at-keyframes-name schema, humanized for
    display"
-  (humanized-schema-properties-collection ::schemas/css-indentifier-name))
+  (humanized-schema-properties-collection ::schemas/at-keyframes-name))
+
+(def at-rule-selector-specs
+  "All the relevant subforms within the at-rule-selector schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/at-rule-selector))
 
 (def css-selector-specs
   "All the relevant subforms within the css-selector schema, humanized for
@@ -443,7 +448,7 @@
 (defn invalid-values-section
   [{:keys [coll
            label
-           example-values-label
+           examples-values-label
            humanized-examples
            margin-inline-start
            additional-notes]}]
@@ -462,9 +467,11 @@
        additional-notes
        (when (and display-examples-for-invalid-values?
                   (seq humanized-examples))
-         (bling [:p.italic (indented-str
+         (bling [:br]
+                [:br]
+                [:p.italic (indented-str
                             margin-inline-start
-                            example-values-label)]
+                            examples-values-label)]
                 [:p (indented-str
                      margin-inline-start
                      humanized-examples)]))])))
@@ -513,9 +520,7 @@
            fq-fn-sym
            name-validator
            top-level-map-key-validator
-           invalid-name-section-opts]
-    :as x}]
-  (!? x)
+           invalid-name-section-opts]}]
   (let [invalid-top-level-keys
         (some->> top-level-map-key-validator (invalid-map-keys m))
 
@@ -557,7 +562,7 @@
       [:p (hifi form {:margin-inline-start margin-inline-start})]
 
       (when name-validator
-        (when-not (m/validate ::schemas/css-selector (str id-name))
+        (when-not (name-validator (str id-name))
           (invalid-values-section
            (merge
             invalid-name-section-opts
@@ -871,9 +876,24 @@
                        (get jcss.data/lvfha-pseudos-order-strs))
                  coll)))
 
-(defn- sorted-other [coll]
+(defn- keyframe-offset
+  "Returns the timeline offset of a keyframe selector such as \"from\", \"to\",
+   or \"50%\", or nil if `s` is not one."
+  [s]
+  (case s
+    "from" 0
+    "to"   100
+    (some-> (re-find #"^(\d+(?:\.\d+)?)%$" s) second parse-double)))
+
+(defn- sorted-other
+  "Sorts keyframe selectors by timeline offset, and everything else by name.
+   Keyframe selectors come first, though the two never mix in practice."
+  [coll]
   (into []
-        (sort-by #(->> % first)
+        (sort-by #(let [k (as-str (first %))]
+                    (if-let [offset (keyframe-offset k)]
+                      [0 offset]
+                      [1 k]))
                  coll)))
 
 (defn- sorted-nested [coll]
@@ -1529,10 +1549,34 @@
 ;; -----------------------------------------------------------------------------
 
 (defn ^:public at-keyframes
+  "Returns a serialized @keyframes at-rule.
+
+   [s m]
+   `s` is the @keyframes name. `m` is a map of keyframe names (`:from`, `:to`,
+   or percentages) to style maps. Invalid entries are reported and stripped.
+
+   [s m opts]
+   Same as above. `opts` controls how the call is labeled in the validation
+   report. Used by `jcss.api/css` so the report shows the user's call instead
+   of the rebuilt `at-keyframes` form.
+   - `:form`      The form to display in the report.
+   - `:fq-fn-sym` The fully qualified fn symbol to name in the report."
   {:examples [{:desc  "Simple from/to animation"
-               :forms '[[(keyframes "slide-in"
-                                    {:from {:transform "translateX(0%)"}
-                                     :to   {:transform "translateX(100%)"}})
+               :forms '[[(at-keyframes "slide-in"
+                                       {:from {:transform "translateX(0%)"}
+                                        :to   {:transform "translateX(100%)"}})
+                         "@keyframes slide-in {
+                           from {
+                             transform: translateX(0%);
+                           }
+                           to {
+                             transform: translateX(100%);
+                           }
+                         }"]]}
+              {:desc  "Simple from/to animation, dispatch from jcss.api/css"
+               :forms '[[(css "@keyframes slide-in"
+                              {:from {:transform "translateX(0%)"}
+                               :to   {:transform "translateX(100%)"}})
                          "@keyframes slide-in {
                            from {
                              transform: translateX(0%);
@@ -1542,13 +1586,13 @@
                            }
                          }"]]}
               {:desc  "Multi-step percentage animation"
-               :forms '[[(keyframes "fade-move"
-                                    {"0%"   {:opacity 0
-                                             :top     "0"}
-                                     "50%"  {:opacity 1
-                                             :top     "50px"}
-                                     "100%" {:opacity 0
-                                             :top     "100px"}})
+               :forms '[[(at-keyframes "fade-move"
+                                       {"0%"   {:opacity 0
+                                                :top     "0"}
+                                        "50%"  {:opacity 1
+                                                :top     "50px"}
+                                        "100%" {:opacity 0
+                                                :top     "100px"}})
                          "@keyframes fade-move {
                            0% {
                              opacity: 0;
@@ -1561,24 +1605,39 @@
                            100% {
                              opacity: 0;
                              top: 100px;
-                           }}"]]}]}
-  [s m]
-  (let [form (list 'at-keyframes s m)
-        m    (if (? (or (not validate?) (m/validate ::schemas/at-keyframes form)))
-               m
-               (cleaned-map
-                {:m                           m
-                 :id-name                     s
-                 :form                        form
-                 :fq-fn-sym                   'jcss.api/at-keyframes
-                 :name-validator              (m/validator ::schemas/at-keyframes-name)
-                 :top-level-map-key-validator schemas/keyframe-name-validator
-                 :invalid-name-section-opts   {:coll                  [s]
-                                               :label                 "Invalid @keyframes name:"
-                                               :examples-values-label "A @keyframes name must satisfy:"
-                                               :humanized-examples    at-keyframes-name-specs}}))]
-    (str "@keyframes " s " "
-         (css-ruleset-str nil (css-block* m)))))
+                           }
+                         }"]]}]}
+  ([s m]
+   (at-keyframes s m nil))
+  ([s m {:keys [form fq-fn-sym]}]
+   (let [validation-form (list 'at-keyframes s m)
+         valid?          (or (not validate?)
+                             (m/validate ::schemas/at-keyframes validation-form))
+         name-valid?     (or valid?
+                             (m/validate ::schemas/at-keyframes-name s))
+         m               (if valid?
+                           m
+                           (cleaned-map
+                            {:m                           m
+                             :id-name                     s
+                             :form                        (or form validation-form)
+                             :fq-fn-sym                   (or fq-fn-sym 'jcss.api/at-keyframes)
+                             :name-validator              (m/validator ::schemas/at-keyframes-name)
+                             :top-level-map-key-validator schemas/keyframe-name-validator
+                             :invalid-name-section-opts   {:coll                  [s]
+                                                           :label                 "Invalid @keyframes name:"
+                                                           :examples-values-label "A @keyframes name must satisfy:"
+                                                           :humanized-examples    at-keyframes-name-specs
+                                                           :additional-notes      (bling [:p
+                                                                                          [:br]
+                                                                                          [:br]
+                                                                                          [:italic
+                                                                                           (indented-str (:margin-inline-start callout-config)
+                                                                                                         "No CSS will be returned without a valid @keyframes name.")]])}}))]
+     ;; @keyframes requires a valid name, so return nil if it is invalid.
+     (when name-valid?
+       (str "@keyframes " s " "
+            (css-ruleset-str nil (css-block* m)))))))
 
 
 (defn at-font-face
@@ -1815,6 +1874,129 @@
                          }"]]}]}
   [font-family m]
   (rule nil (str "@font-feature-values " font-family) m))
+
+
+
+;; -----------------------------------------------------------------------------
+;; # Public API
+;; -----------------------------------------------------------------------------
+
+;; ## css dispatch -------------------------------------------------------------
+
+(def ^:private at-rule-impls
+  "Strict signature schema key -> at-rule implementation. Each implementation
+   does its own strict validation and reporting. At-rules not listed here are
+   not yet supported via `css`."
+  {::schemas/at-keyframes #'at-keyframes})
+
+(defn- at-rule-selector? [sel]
+  (and (nameable? sel)
+       (str/starts-with? (as-str sel) "@")))
+
+(defn- at-rule-form
+  "Converts an at-rule selector plus args into the equivalent at-rule fn call
+   form, e.g. \"@keyframes fade\" + [m] -> (at-keyframes \"fade\" m).
+   Expects a selector that satisfies ::schemas/at-rule-selector."
+  [sel args]
+  (let [[_ at-rule-name prelude] (re-find schemas/at-rule-selector-re (as-str sel))
+        sym                      (or (get jcss.data/at-rules-syms-by-id
+                                          (str "@" at-rule-name))
+                                     (symbol (str "at-" at-rule-name)))]
+    (apply list sym (if prelude (cons prelude args) args))))
+
+(defn- invalid-at-rule-selector-report [user-form sel]
+  (let [margin-inline-start (:margin-inline-start callout-config)]
+    (callout
+     callout-config
+     (bling
+      [:p.italic (str (when display-emojis? "💥 ")
+                      "Invalid args to " (hifi 'jcss.api/css))]
+      [:p (hifi user-form {:margin-inline-start margin-inline-start})]
+      (invalid-values-section
+       {:coll                  [sel]
+        :label                 "Invalid at-rule selector:"
+        :examples-values-label "An at-rule selector must satisfy:"
+        :humanized-examples    at-rule-selector-specs
+        :margin-inline-start   margin-inline-start})))
+    nil))
+
+(defn- invalid-args-shape-report
+  "Prints a report for a call to a supported at-rule whose args have the wrong
+   shape, with usage examples from the implementation's :examples metadata."
+  [user-form fq-fn-sym impl-var]
+  (let [margin-inline-start (:margin-inline-start callout-config)
+        usage-forms         (->> impl-var
+                                 meta
+                                 :examples
+                                 (mapcat :forms)
+                                 (map first)
+                                 (filter #(= 'css (first %))))]
+    (callout
+     callout-config
+     (bling
+      [:p.italic (str (when display-emojis? "💥 ")
+                      "Invalid args to " (hifi fq-fn-sym))]
+      [:p (hifi user-form {:margin-inline-start margin-inline-start})]
+      [:br]
+      [:br]
+      [:p.italic (indented-str margin-inline-start "Usage examples:")]
+      [:p (str/join "\n\n"
+                    (map #(hifi % {:margin-inline-start margin-inline-start})
+                         usage-forms))]))
+    nil))
+
+(defn- dispatch-at-rule [sel args]
+  (let [user-form (apply list 'css sel args)
+        form      (when (m/validate ::schemas/at-rule-selector (as-str sel))
+                    (at-rule-form sel args))
+        k         (some-> form schemas/css-args-schema-loose-parser :key)]
+    (cond
+      (nil? form)
+      (invalid-at-rule-selector-report user-form sel)
+
+      (not k)
+      ;; Did not pass the loose args parser, so we have no idea what the
+      ;; intention was. Report gives examples of various args profiles.
+      (explain-level-1 form)
+
+      :else
+      (let [k2            (or (at-rule-schema-key form k) k)
+            impl          (get at-rule-impls k2)
+            supported-key (some #(when (= (name (first form)) (name %)) %)
+                                (keys at-rule-impls))]
+        (cond
+          impl
+          (apply impl (concat (rest form)
+                              [{:form      user-form
+                                :fq-fn-sym 'jcss.api/css}]))
+
+          ;; Supported at-rule name, but args have the wrong shape.
+          supported-key
+          (invalid-args-shape-report user-form
+                                     'jcss.api/css
+                                     (get at-rule-impls supported-key))
+
+          ;; Generic at-rule with an unknown or unsupported name.
+          (not ((get schemas/css-sig-validator k2 (constantly true)) form))
+          (do (explain-level-2 k2 form nil) nil)
+
+          :else
+          (do (println (str "At-rule not yet supported via jcss.api/css: " k2))
+              (println form)))))))
+
+(defn ^:public css
+  "Accepts a selector and args.
+
+   If the selector starts with `@`, dispatches to the matching at-rule
+   implementation, otherwise returns a serialized css ruleset.
+
+   Examples:
+   (css \".foo\" {:color :red})
+   (css \"@keyframes fade\" {:from {:opacity 0} :to {:opacity 1}})"
+  [sel & args]
+  (if (at-rule-selector? sel)
+    (dispatch-at-rule sel args)
+    (apply rule sel args)))
 
 
 
