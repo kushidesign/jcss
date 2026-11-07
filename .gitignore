@@ -19,3 +19,6 @@ node_modules/*
 .clj-kondo/*
 .cpcache
 .DS_Store
+
+# Fireworks inline-result cache
+.fireworks/

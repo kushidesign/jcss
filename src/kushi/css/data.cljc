@@ -1,4 +1,4 @@
-(ns kushi.css.defs)
+(ns kushi.css.data)
 
 (def lvfha-pseudos-order
   '{&:link    0
@@ -54,7 +54,6 @@
 (def pseudo-elements
   (into #{} pseudo-elements*))
 
-;; TODO - should this be defonce?
 ;; These are sorted roughly be most-commonly used, for speeding up for regex (alternations)
 (def int-vals*
   [:opacity

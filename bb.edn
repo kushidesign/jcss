@@ -1,2 +1,37 @@
-{:paths ["src" "test" "dev"]
- :deps  {}}
+{:paths
+ ["src" "test" "dev"]
+
+ :deps  
+ {org.clojure/clojure {:mvn/version "1.12.6"}}
+
+ :tasks
+ {:requires     [[clojure.string :as str]]
+
+  test          {:doc  "Run the test suite."
+                 :task (clojure "-M:test" "-m" "cognitect.test-runner")}
+
+  test:bb       {:doc         "Run the test suite using Babashka."
+                 :extra-paths ["test"]
+                 :extra-deps  {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" 
+                                                                     :git/sha "dfb30dd"}}
+                 :task        (exec 'cognitect.test-runner.api/test)}
+
+  test:jolt     {:doc  "Run tests in jolt"
+                 :task (shell "jolt" "-M:jolt-test")} 
+
+  test:cljs     {:doc  "Run tests in cljs, with shadow-cljs and karma"
+                 :task (shell "npm" "test")} 
+
+  test:all      {:doc     "Run the test suite for all target platforms."
+                 :depends [test test:bb test:jolt test:cljs]}
+
+  ci            {:doc     "Run the CI pipeline of tests and build the JAR."
+                 :depends [test:all] ; or just test
+                 :task    (clojure "-T:build" "jar")}
+
+  ci:deploy     {:doc     "Run the CI pipeline and deploy the JAR."
+                 :depends [ci]
+                 :task    (clojure "-T:build" "deploy")}
+
+  install       {:doc  "Install the JAR locally (build via ci)."
+                 :task (clojure "-T:build" "install")}}}

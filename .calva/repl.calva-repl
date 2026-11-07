@@ -1,0 +1,6 @@
+(when-let [requires (resolve 'clojure.main/repl-requires)] (clojure.core/apply clojure.core/require @requires))
+clj꞉user꞉> 
+(when-let [requires (resolve 'clojure.main/repl-requires)] (clojure.core/apply clojure.core/require @requires))
+clj꞉user꞉> 
+; Evaluation of file core_test.cljc failed: class clojure.lang.Compiler$CompilerException
+clj꞉core-test꞉> 

@@ -1,7 +1,7 @@
 (ns kushi.css.schemas
   (:require [clojure.string :as str]
             [fireworks.core :refer [!? ?]]
-            [kushi.css.defs :as defs]
+            [kushi.css.data]
             [lasertag.core :as lasertag]
             [kushi.css.util :as util :refer [when-> when->>]]
             [malli.core :as m]
@@ -156,7 +156,7 @@
       (let [end (or (str/index-of s " ")
                     (count s))]
         (when-> (subs s 3 end) 
-                defs/at-rules)))))
+                kushi.css.data/at-rules)))))
 
 (defn valid-css-selector? [x] (re-find css-selector-re (name x)))
 
@@ -164,10 +164,8 @@
   (mr/set-default-registry!
    (merge
     (m/default-schemas)
-    {
+    {     ;; ## Schemas for shared use ------------------------------------------------
 
-     ;; ## Schemas for shared use ------------------------------------------------
-     
      ::css-file-path
      [:and :string [:fn #(re-find #"\.css$" %)]]
 
@@ -182,12 +180,11 @@
 
      ::css-double-quoted-string-value
      [:and
-      :string 
+      :string
       [:fn #(re-find (re-pattern-be css-double-quoted-string-value-re) %)]]
 
+;; ## Schemas for css-selectors --------------------------------------------
 
-     ;; ## Schemas for css-selectors --------------------------------------------
-     
      ::css-selector
      [:and
       {:desc     (str
@@ -198,7 +195,7 @@
                   "- Satisfies: " css-selector-re
                   "\n"
                   "- A string is idiomatic")
-       :examples ["#foo" ".foo" :.foo ".foo.bar > li.baz:hover" "h1" ]}
+       :examples ["#foo" ".foo" :.foo ".foo.bar > li.baz:hover" "h1"]}
       [:or string? symbol? keyword?]
       [:fn valid-css-selector?]]
 
@@ -211,7 +208,7 @@
       css-identifier-name-re]
 
      ;; ## Schemas for at-rules ----------------------------------------
-     
+
      ::at-rule-name
      [:and symbol? [:fn #(re-find at-rule-re (name %))]]
 
@@ -219,7 +216,7 @@
      [:and
       symbol?
       [:fn {:desc            "A string that starts with a valid CSS at-rule name"
-            :must-start-with (mapv #(str "at-" %) defs/at-rules)}
+            :must-start-with (mapv #(str "at-" %) kushi.css.data/at-rules)}
        valid-at-rule]]
 
      ::at-keyframes-name
@@ -231,9 +228,8 @@
      [:re {:examples ["@layer foo" "@layer foo.bar"]}
       css-identifier-name-for-at-layer-re]
 
+;; ## Schemas for css-values -----------------------------------------------
 
-     ;; ## Schemas for css-values -----------------------------------------------
-     
      ::cssfn-list
      [:fn #(and (list? %) (symbol? (first %)))]
 
@@ -275,9 +271,8 @@
       ::vector-of-scalars-and-cssfns
       ::vector-containing-css-value-vectors]
 
+;; ## Schemas for css-props ------------------------------------------------
 
-     ;; ## Schemas for css-props ------------------------------------------------
-     
      ::css-prop-standard-potential
      [:and ::s|kw [:fn #(and (not (qualified-keyword? %))
                              (re-find #"^-?[a-z-]+$" (name %)))]]
@@ -289,7 +284,7 @@
      [:fn #(let [nm (name %)]
              (when-not (str/starts-with? nm ":")
                (when-let [[_ x] (re-find #"^([a-z]+)" nm)]
-                 (contains? defs/pseudo-classes-set (keyword x)))))]
+                 (contains? kushi.css.data/pseudo-classes-set (keyword x)))))]
 
      ::namespaced-kw
      [:fn #(re-find #"^:[a-z0-9-_\.]+/[a-z]+$" (str %))]
@@ -313,9 +308,8 @@
      [:and ::s|kw
       [:fn #(re-find (re-pattern css-prop-for-style-attribute-re-base) (name %))]]
 
+;; ## Schemas for classes --------------------------------------------------
 
-     ;; ## Schemas for classes --------------------------------------------------
-     
      ::supplied-selector
      [:and :string
       [:orn
@@ -323,33 +317,31 @@
        [:attribute-selector  [:fn #(re-find attribute-selector-re (name %))]]
        [:id-selector         [:fn #(re-find id-with-hash-re (name %))]]]]
 
+;; ## Schemas for keyframes ------------------------------------------------
 
-     ;; ## Schemas for keyframes ------------------------------------------------
-     
      ;; "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/timeline-range-name"
      ::timeline-range-name
      (named-enum
       {}
-      :cover         
-      :contain       
-      :entry         
-      :exit          
+      :cover
+      :contain
+      :entry
+      :exit
       :entry-crossing
-      :exit-crossing 
+      :exit-crossing
       :scroll)
-     
 
      ::keyframe-ident
      (named-enum {:desc     "Either `from` or `to`.
                              `from` is 0%, `to` is 100%"
                   :examples [:from "from" :to "to"]}
-                 :from :to )
+                 :from :to)
 
      ::keyframe-percentage
-     [:and 
+     [:and
       ::s|kw
       [:fn {:desc     "A percentage value"
-            :examples [:69%  "42%"]} keyframe-percentage-re-find ]]
+            :examples [:69%  "42%"]} keyframe-percentage-re-find]]
 
      ::timeline-range-name+percentage
      [:fn
@@ -371,10 +363,10 @@
      [:map-of ::keyframe-name ::style-map2]
 
      ;; ## Schemas for style-maps -----------------------------------------------
-     
+
      ;; ::style-map2 and ::style-map2-entry are mutually recursive.
      ;; Malli resolves registry keyword refs lazily, so this is safe.
-     
+
      ::css-prop+css-value
      [:tuple
       {:desc     "CSS property + value"
@@ -393,9 +385,9 @@
        :examples [[:&p {:color :red}]
                   [:.foo {:color :red}]
                   ["& li:not(.bar)" {:color :blue}]]}
-      ::css-prop-stack 
+      ::css-prop-stack
       ::style-map2]
-     
+
      ::maybe-breakpoint+style-map
      [:tuple ::breakpoint :map]
 
@@ -437,21 +429,19 @@
      ::style-map2
      #_[:map-of
         [:or
-         ::css-prop-stack 
+         ::css-prop-stack
          ::css-prop-standard-potential
          ::breakpoint]
         [:or ::css-value [:ref ::style-map2]]]
-     [:and 
+     [:and
       :map
       [:fn valid-style-map?]]
-
 
      ::style-map-for-style-attribute
      [:map-of ::css-prop-for-style-attribute [:or ::css-value [:fn list?]]]
 
+;; ## Schemas for prop reordering ------------------------------------------
 
-     ;; ## Schemas for prop reordering ------------------------------------------
-     
      ::vectorized-style-map-with-reorderables
      [:sequential
       [:orn
@@ -465,14 +455,13 @@
                              (re-find #"^&" (first %)))]]
        [:other    [:fn vector?]]]]
 
+;; ## Schemas for css-rule-call -------------------------------------------
 
-     ;; ## Schemas for css-rule-call -------------------------------------------
-     
      ::css-rule-call
      [:fn #(and (list? %) (= 'rule (nth % 0 nil)))]
 
      ;; ## Schemas for args to public functions --------------------------------
-     
+
      ::rule-like
      [:cat [:= 'rule] :string :map]
 
@@ -499,7 +488,7 @@
 
      ::maybe-at-keyframes
      [:cat [:= 'at-keyframes] [:* :any]]
-     
+
      ::at-keyframes
      [:cat [:= 'at-keyframes] ::at-keyframes-name ::keyframe-map]
 
@@ -514,18 +503,18 @@
       [:enum 'at-layer 'at-media 'at-container 'at-scope]
       ::css-indentifier-name
       [:* [:or
-           string? 
+           string?
            ::css-rule-tuple]]]
 
      ;; ## Schemas for arg to signatures to macros -------------------------
      ;; Keep these synced (count and order)
-     
+
      ;; This is where you add more specific validators
      ::css-args-schema
-     [:or 
+     [:or
       ::ruleset
-      ::at-keyframes              
-      ::at-rule              
+      ::at-keyframes
+      ::at-rule
       ::block-at-rule
       ::css-block]
 
@@ -539,7 +528,7 @@
                              (rule ".bar" {:color :black})
                              (rule ".baz" {:margin :2px}))
                   '(at-keyframes "fade"
-                                 {:from {:opacity 0} 
+                                 {Some closure libraries have a dot in the name. Is this a thing outside of the closure ecosystem, like in JavaScript or Python?:from {:opacity 0}
                                   :to   {:opacity 0}})]}
       [::ruleset                ::maybe-ruleset]
       [::at-keyframes           ::maybe-at-keyframes]
@@ -554,15 +543,13 @@
       [::block-at-rule             ::maybe-block-at-rule]
       [::at-rule                   ::maybe-at-rule]]
 
-     
      ::maybe-entry-with-style-map-value
      [:or
       ::maybe-css-prop-stack+style-map
       ::maybe-breakpoint+style-map]
 
+;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
 
-     ;; ## Schemas for args to `sx`, `css`, and `defcss` macros ----------------
-     
      ::valid-sx-arg
      [:orn
       [:supplied-selector ::supplied-selector]
@@ -702,45 +689,3 @@
      (mapv #(expand-form registry % seen) form)
 
      :else form)))
-
-
-;; ;; We want to validate a map like:
-;; {12  "hello"
-;;  :z  42
-;;  "a" 1}
-
-;; ;; Schemas at the level of map-entry
-;; (def map-entry-schema
-;;   [:orn
-;;    [:foo [:tuple keyword? int?]]
-;;    [:bar [:tuple number? string?]]
-;;    [:baz [:tuple string? map?]]])
-
-;; ;; Works fine
-;; (m/validate map-entry-schema [12 "hello"]) ;=> true
-;; (m/validate map-entry-schema [:z 42])      ;=> true
-;; (m/validate map-entry-schema ["a" 1])      ;=> false
-
-
-;; ;; The problem: how to lift this to map level with explain support?
-
-;; ;; Option A:
-;; ;; :fn + every? — enforces pairing but explain gives no path
-;; ;; to bad entry - the path is to the whole map
-;; (def map-schema-a
-;;   [:and
-;;    :map
-;;    [:fn #(every? (fn [entry] (m/validate map-entry-schema (vec entry))) %)]])
-
-
-;; ;; Option B:
-;; ;; :map-of with :or — gives explain paths but loses pairing
-;; ;; enforcement, so would result in false positives
-;; (def map-schema-b
-;;   [:map-of
-;;    [:or :int :keyword :string]
-;;    [:or :string :int :map]])
-
-;; (m/validate map-schema-b {:12 "hello" :bar-key 42})     ;=> true
-;; (m/validate map-schema-b {:foo-key 42 :bar-key "oops"}) ;=> true ;; not actually true, pairing not enforced
-

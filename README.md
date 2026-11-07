@@ -25,15 +25,10 @@ It is a general purpose library with a focus on simplicity, flexibility, and per
 ### Supported Dialects
 The following dialects all pass `jcss-test-suite`:
 - Clojure (JVM)
-- Clojure (CLR)
 - ClojureScript (JS)
 - Babashka
-- Squint (JS)
-- Piglet (JS)
-- Joker (Go)
-- Gloat (Go)
-- let-go (Go)
-- Jank (C++)
+- Jolt (Chez Scheme)
+<!-- - Joker (Go) -->
 
 <br>
 
@@ -81,7 +76,8 @@ Some basic call signature examples to demonstrate the syntax. All examples retur
       :background-color '(light-dark white black))
 
 
-;; Predefined media queries via global config, using a special namespaced kw syntax
+;; Predefined media queries via global config
+;; Using a special namespaced kw syntax: `:media/sm`, `:media/xl`, etc.
 (css ".foo" 
      {:font-size :18px
       :media/sm  {:font-size :22px})
@@ -272,7 +268,9 @@ That being said, `JCSS` provides a few helpers and suggestions for incorporation
 ```
 
 ### Usage of `defcss`
-`defcss` works the same as css, but returns `nil`. It is meant to be used with an analyzer.
+`defcss` is the same as `jcss.api/css`, but computes nothing, and returns `nil`.
+It is meant to be used with an analyzer, at compile time, with the analyzer
+dispatches the args to `jcss.api/css`, and then doing something with them.
 
 ```clojure
 (ns myns.core
@@ -285,12 +283,11 @@ That being said, `JCSS` provides a few helpers and suggestions for incorporation
 
 ```
 
-Please refer to the examples folder in this repo for some sample projects you can run.
 
 <br>
 <br>
 
-## Using css custom properties (aka css variables)
+## Using CSS custom properties (aka CSS variables)
 In the tradition of Sass and Less, JCSS uses a leading `$` syntax for CSS
 custom properties
 

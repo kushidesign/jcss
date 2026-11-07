@@ -1,36 +1,27 @@
 
 (ns kushi.css
-  (:require ;; for testing
-   ;;  [taoensso.tufte :as tufte]
+  (:require
    [bling.core :refer [bling callout point-of-interest]]
    [bling.hifi :refer [hifi]]
-   [bling.explain :refer [explain-malli explain-malli*]]
+   [bling.explain :refer [explain-malli*]]
    [clojure.string :as str]
    [clojure.walk :as walk :refer [postwalk prewalk]]
    [fireworks.core :refer [!? ? pprint]]
    [fireworks.messaging]
    [fireworks.sample]
-   [kushi.css.defs :as defs]
+   [kushi.css.data]
    [kushi.css.schemas :as schemas]
-   [kushi.css.util :as util :refer [beautify-css
-                                    collect
+   [kushi.css.util :as util :refer [collect
                                     keyed
-                                    partition-by-pred
-                                    printcss
                                     spaces
-                                    more-than-one? 
-                                    vec-of-vecs? 
+                                    more-than-one?
+                                    vec-of-vecs?
                                     nameable?
                                     when->>
                                     when->]]
-  ;;  [kushi.css.media :as media]
    [kushi.css.terse :as terse]
-   [kushi.css.schemas :as schemas]
    [lasertag.core :as lasertag]
-   [malli.core]
-   [clojure.spec.alpha :as s]
    [malli.core :as m]))
-
 
 
 ;; -----------------------------------------------------------------------------
@@ -46,20 +37,23 @@
 
 (def suppress-warnings-during-dev-for-testing-warnings? false)
 (def config {:convert-symbols-to-css-vars true})
-                (def callout-config
-                  {:type                :warning
-                   :label               "Malli Schema Error"
-                   :label-theme         :tab
-                   :padding-top         2
-                   :border-weight       :normal
-                   :border-shape        :round
-                   :border-style        :double
-                   :margin-inline-start (if display-emojis? 3 3)
-                   :padding-left        (if display-emojis? nil nil)})
+(def callout-config
+  {:type                :warning
+   :label               "Malli Schema Error"
+   :label-theme         :tab
+   :padding-top         2
+   :border-weight       :normal
+   :border-shape        :round
+   :border-style        :double
+   :margin-inline-start (if display-emojis? 3 3)
+   :padding-left        (if display-emojis? nil nil)})
+
 
 ;; -----------------------------------------------------------------------------
-;; MEDIA
+;; CSS Media
 ;; -----------------------------------------------------------------------------
+
+
 (def default-kushi-responsive
   [:xsm {:min-width :480px}
    :sm {:min-width :640px}
@@ -73,15 +67,15 @@
 (def media (media* default-kushi-responsive))
 
 (def media-nsqkw
-  (apply array-map 
+  (apply array-map
          (reduce-kv (fn [acc k v]
                       (conj acc
                             (->> k
-                                 name 
-                                 (str "at-media/") 
+                                 name
+                                 (str "at-media/")
                                  keyword)
                             v))
-                    [] 
+                    []
                     media)))
 
 (def media+ (merge media media-nsqkw))
@@ -116,8 +110,8 @@
     (reset! hydrated-breakpoints (hydrated-breakpoints* m))))
 
 
-                                                                        
-                                                                        
+
+
 ;; VVVVVVVV           VVVVVVVVLLLLLLLLLLL             DDDDDDDDDDDDD        
 ;; V::::::V           V::::::VL:::::::::L             D::::::::::::DDD     
 ;; V::::::V           V::::::VL:::::::::L             D:::::::::::::::DD   
@@ -134,11 +128,12 @@
 ;;           V:::::V          L::::::::::::::::::::::LD:::::::::::::::DD   
 ;;            V:::V           L::::::::::::::::::::::LD::::::::::::DDD     
 ;;             VVV            LLLLLLLLLLLLLLLLLLLLLLLLDDDDDDDDDDDDD        
-                                                                        
+
 ;;
 ;; -----------------------------------------------------------------------------
 ;; Warnings and Errors
 ;; -----------------------------------------------------------------------------
+
 (defn- at-rule-schema-key [&form k]
   (when (contains? #{::schemas/at-rule-with-options
                      ::schemas/at-rule}
@@ -280,7 +275,7 @@
                   [:set any?]]]]))
 
 (defn- humanized-schema-properties-collection
-  "Collects and formats all the relevant subforms within the  keyframe-map-entry
+  "Collects and formats all the relevant subforms within the keyframe-map-entry
    schema, for display via explain-malli."
   [schema]
   (str/join
@@ -515,9 +510,12 @@
   [{:keys [m
            id-name
            form
+           fq-fn-sym
            name-validator
            top-level-map-key-validator
-           invalid-name-section-opts]}]
+           invalid-name-section-opts]
+    :as x}]
+  (!? x)
   (let [invalid-top-level-keys
         (some->> top-level-map-key-validator (invalid-map-keys m))
 
@@ -555,7 +553,7 @@
      callout-config
      (bling
       [:p.italic (str (when display-emojis? "💥 ")
-                      "Invalid args to " (hifi 'kushi.css/at-keyframes))]
+                      "Invalid args to " (hifi fq-fn-sym))]
       [:p (hifi form {:margin-inline-start margin-inline-start})]
 
       (when name-validator
@@ -577,7 +575,7 @@
       [:br]
       [:p
        (str (when display-emojis? "👻 ")
-            "All invalid values will be stripped.")]))
+            "Invalids in the style map will be stripped.")]))
     m))
 
 
@@ -590,8 +588,8 @@
 
 
 
-                                                                 
-                                                                 
+
+
 ;; VVVVVVVV           VVVVVVVV      CCCCCCCCCCCCCZZZZZZZZZZZZZZZZZZZ
 ;; V::::::V           V::::::V   CCC::::::::::::CZ:::::::::::::::::Z
 ;; V::::::V           V::::::V CC:::::::::::::::CZ:::::::::::::::::Z
@@ -608,8 +606,8 @@
 ;;           V:::::V           CC:::::::::::::::CZ:::::::::::::::::Z
 ;;            V:::V              CCC::::::::::::CZ:::::::::::::::::Z
 ;;             VVV                  CCCCCCCCCCCCCZZZZZZZZZZZZZZZZZZZ
-                                                                 
-                                                                
+
+
 ;; -----------------------------------------------------------------------------
 ;; Flattening / Vectorizing
 ;; -----------------------------------------------------------------------------
@@ -620,9 +618,9 @@
   (if (str/index-of s "`")
     (-> s
         (str/replace schemas/css-custom-property-re
-                        "var(--$1)")
+                     "var(--$1)")
         (str/replace schemas/runtime-var-re
-                        "var(--_$1)"))
+                     "var(--_$1)"))
     s))
 
 
@@ -868,9 +866,9 @@
 
 (defn- sorted-lvfha [coll]
   (into []
-        (sort-by #(->> % 
+        (sort-by #(->> %
                        first
-                       (get defs/lvfha-pseudos-order-strs))
+                       (get kushi.css.data/lvfha-pseudos-order-strs))
                  coll)))
 
 (defn- sorted-other [coll]
@@ -885,7 +883,7 @@
 
 (defn- sorted-mqs [coll]
   (sort-by (fn [[k]]
-             (first 
+             (first
               (keep-indexed (fn [i x] (when (= x k) i))
                             @hydrated-breakpoints)))
            coll))
@@ -906,15 +904,15 @@
                           :media    []}
                          coll)
 
-                 ret 
+                 ret
                  (into []
                        (concat (some-> other seq sorted-other)
                                (some-> nested seq sorted-nested)
                                (some-> lvfha seq sorted-lvfha)
                                (some-> media seq sorted-mqs)
                                supports))]
-             (!? x)
-             (!? ret)))
+             x
+             ret))
       x))
 
 (defn hydrated-stacks [flattened-to-vecs]
@@ -1014,22 +1012,22 @@
 
 
 
-;;                AAA                    PPPPPPPPPPPPPPPPP        IIIIIIIIII
-;;               A:::A                   P::::::::::::::::P       I::::::::I
-;;              A:::::A                  P::::::PPPPPP:::::P      I::::::::I
-;;             A:::::::A                 PP:::::P     P:::::P     II::::::II
-;;            A:::::::::A                  P::::P     P:::::P       I::::I  
-;;           A:::::A:::::A                 P::::P     P:::::P       I::::I  
-;;          A:::::A A:::::A                P::::PPPPPP:::::P        I::::I  
-;;         A:::::A   A:::::A               P:::::::::::::PP         I::::I  
-;;        A:::::A     A:::::A              P::::PPPPPPPPP           I::::I  
-;;       A:::::AAAAAAAAA:::::A             P::::P                   I::::I  
-;;      A:::::::::::::::::::::A            P::::P                   I::::I  
-;;     A:::::AAAAAAAAAAAAA:::::A           P::::P                   I::::I  
-;;    A:::::A             A:::::A        PP::::::PP               II::::::II
-;;   A:::::A               A:::::A       P::::::::P               I::::::::I
-;;  A:::::A                 A:::::A      P::::::::P               I::::::::I
-;; AAAAAAA                   AAAAAAA     PPPPPPPPPP               IIIIIIIIII
+;;                AAA               PPPPPPPPPPPPPPPPP   IIIIIIIIII
+;;               A:::A              P::::::::::::::::P  I::::::::I
+;;              A:::::A             P::::::PPPPPP:::::P I::::::::I
+;;             A:::::::A            PP:::::P     P:::::PII::::::II
+;;            A:::::::::A             P::::P     P:::::P  I::::I  
+;;           A:::::A:::::A            P::::P     P:::::P  I::::I  
+;;          A:::::A A:::::A           P::::PPPPPP:::::P   I::::I  
+;;         A:::::A   A:::::A          P:::::::::::::PP    I::::I  
+;;        A:::::A     A:::::A         P::::PPPPPPPPP      I::::I  
+;;       A:::::AAAAAAAAA:::::A        P::::P              I::::I  
+;;      A:::::::::::::::::::::A       P::::P              I::::I  
+;;     A:::::AAAAAAAAAAAAA:::::A      P::::P              I::::I  
+;;    A:::::A             A:::::A   PP::::::PP          II::::::II
+;;   A:::::A               A:::::A  P::::::::P          I::::::::I
+;;  A:::::A                 A:::::A P::::::::P          I::::::::I
+;; AAAAAAA                   AAAAAAAPPPPPPPPPP          IIIIIIIIII
 ;; -----------------------------------------------------------------------------
 ;; Public API
 ;; -----------------------------------------------------------------------------
@@ -1055,16 +1053,16 @@
 
 (defn rule* [sel m &form opts]
   (try
-    (let [&form (resolve-form-meta (? &form) opts)
-          k     (? (some-> &form schemas/css-args-schema-loose-parser :key))]
+    (let [&form (resolve-form-meta &form opts)
+          k     (some-> &form schemas/css-args-schema-loose-parser :key)]
       (if-not k
         ;; Invalid args, did not even pass a loose args parser, so we have no idea
         ;; what the intention was. Print humanized report via
         ;; bling.explain/explain-malli. This report should give examples of various
         ;; args profiles.
         (explain-level-1 &form)
-        (let [k2        (? 'final-validator-key
-                           (or (at-rule-schema-key &form k) k))
+        (let [k2        (!? 'final-validator-key
+                            (or (at-rule-schema-key &form k) k))
               validator (get schemas/css-sig-validator k2)]
           (if-not validator
 
@@ -1094,7 +1092,7 @@
                             :css-body (or new-style-map (? m))}
                            :&form
                            &form)]
-                (!? (css-ruleset-str sel (css-block* css-body)))))))))
+                (css-ruleset-str sel (css-block* css-body))))))))
     (catch
      #?(:cljs js/Object :clj Throwable)
      err
@@ -1127,7 +1125,7 @@
    (rule sel m nil))
   ([sel m opts]
    #_(rule* sel m (list 'rule sel m) opts)
-   
+
    (let [sel  (as-str sel)
          form (list 'rule sel m)
          m    (if (or (not validate?) (m/validate ::schemas/ruleset form))
@@ -1136,87 +1134,87 @@
                  {:m                           m
                   :id-name                     sel
                   :form                        form
+                  :fq-fn-sym                   'kushi.css/rule
                   :name-validator              (m/validator ::schemas/css-selector)
                   :invalid-name-section-opts   {:coll                  [sel]
                                                 :label                 "Invalid CSS selector:"
                                                 :examples-values-label "A CSS selector must satisfy:"
-                                                :humanized-examples    css-selector-specs
-                                                }}))]
+                                                :humanized-examples    css-selector-specs}}))]
      (css-ruleset-str sel (css-block* m)))))
 
 
 #_(defn ^:public rule
-  {:examples []}
-  [s m]
-  (let [form
-        (list 'rule s m)
+    {:examples []}
+    [s m]
+    (let [form
+          (list 'rule s m)
 
-        m 
-        (if (or (not validate?)
-                (m/validate ::schemas/ruleset form))
           m
-          (let [bad-keys
-                (invalid-map-keys m schemas/keyframe-name-validator)
+          (if (or (not validate?)
+                  (m/validate ::schemas/ruleset form))
+            m
+            (let [bad-keys
+                  (invalid-map-keys m schemas/keyframe-name-validator)
 
-                m        
-                (->> bad-keys (apply dissoc m))
+                  m
+                  (->> bad-keys (apply dissoc m))
 
-                evicted-entries-from-nested-maps
-                (volatile! [])
+                  evicted-entries-from-nested-maps
+                  (volatile! [])
 
-                m
-                (reduce-kv 
-                 (fn [m k v]
-                   (assoc
-                    m
-                    k
-                    (let [{:keys [result evicted]}
-                          (with-invalid-style-map-entries-removed v)]
-                      (vswap! evicted-entries-from-nested-maps
-                              into
-                              evicted)
-                      result)))
-                 {}
-                 m)
+                  m
+                  (reduce-kv
+                   (fn [m k v]
+                     (assoc
+                      m
+                      k
+                      (let [{:keys [result evicted]}
+                            (with-invalid-style-map-entries-removed v)]
+                        (vswap! evicted-entries-from-nested-maps
+                                into
+                                evicted)
+                        result)))
+                   {}
+                   m)
 
-                padding-left        
-                (if display-emojis? nil nil)
+                  padding-left
+                  (if display-emojis? nil nil)
 
-                margin-inline-start
-                (if display-emojis? 3 3)]
-            (callout
-             {:type          :warning
-              :label         "Malli Schema Error"
-              :label-theme   :tab
-              :padding-top   2
-              :border-weight :normal
-              :border-shape  :round
-              :border-style  :double
-              :padding-left  padding-left}
-             (bling 
-              [:p.italic (str (when display-emojis? "💥 ")
-                              "Invalid args to " (hifi 'kushi.css/at-keyframes))]
-              [:p (hifi form {:margin-inline-start margin-inline-start})]
+                  margin-inline-start
+                  (if display-emojis? 3 3)]
+              (callout
+               {:type          :warning
+                :label         "Malli Schema Error"
+                :label-theme   :tab
+                :padding-top   2
+                :border-weight :normal
+                :border-shape  :round
+                :border-style  :double
+                :padding-left  padding-left}
+               (bling
+                [:p.italic (str (when display-emojis? "💥 ")
+                                "Invalid args to " (hifi 'kushi.css/at-keyframes))]
+                [:p (hifi form {:margin-inline-start margin-inline-start})]
 
-              (invalid-values-section
-               {:coll                  @evicted-entries-from-nested-maps
-                :label                 "Invalid style map entries:"
-                :examples-values-label "All entries must satisfy one of:"
-                :humanized-examples    map-entry-specs
-                :margin-inline-start   margin-inline-start
-                :additional-notes      (when (< 1 (count @evicted-entries-from-nested-maps))
-                                         (bling [:p
-                                                 [:br]
-                                                 [:br]
-                                                 [:italic (indented-str margin-inline-start "Some of the bad entries above may be nested.")]]))})
-              [:br]
-              [:br]
-              [:p 
-               (str (when display-emojis? "👻 ")
-                    "All invalid values will be stripped.")]))
-            m))]
-    (str "@keyframes " s " "
-         (css-ruleset-str nil (css-block* m)))))
+                (invalid-values-section
+                 {:coll                  @evicted-entries-from-nested-maps
+                  :label                 "Invalid style map entries:"
+                  :examples-values-label "All entries must satisfy one of:"
+                  :humanized-examples    map-entry-specs
+                  :margin-inline-start   margin-inline-start
+                  :additional-notes      (when (< 1 (count @evicted-entries-from-nested-maps))
+                                           (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic (indented-str margin-inline-start "Some of the bad entries above may be nested.")]]))})
+                [:br]
+                [:br]
+                [:p
+                 (str (when display-emojis? "👻 ")
+                      "All invalid values will be stripped.")]))
+              m))]
+      (str "@keyframes " s " "
+           (css-ruleset-str nil (css-block* m)))))
 
 
 
@@ -1227,7 +1225,6 @@
 
   ;; TODO - cannot use css-rule, go down to lower level
   ;; (printcss (css-rule sel args &form &env))
-
   )
 
 (defmacro ^:public at [] (meta &form))
@@ -1279,12 +1276,12 @@
              (string? v)
              (not (double-quoted-string v)))
         (str "\"" v "\"")
-        
+
         :else
         (postwalk wrap-strings-in-cssfns v)))
 
-                                                                   
-                                                                   
+
+
 ;;;                AAA         TTTTTTTTTTTTTTTTTTTTTTT                 
 ;;;               A:::A        T:::::::::::::::::::::T                 
 ;;;              A:::::A       T:::::::::::::::::::::T                 
@@ -1301,8 +1298,8 @@
 ;;;   A:::::A               A:::::A  T:::::::::T                       
 ;;;  A:::::A                 A:::::A T:::::::::T                       
 ;;; AAAAAAA                   AAAAAAATTTTTTTTTTT                       
-                                        
-                                        
+
+
 ;; -----------------------------------------------------------------------------
 ;; Statement at-rules
 ;; -----------------------------------------------------------------------------
@@ -1349,11 +1346,11 @@
                   [:enum 'at-layer 'at-media 'at-container 'at-scope]
                   ::css-indentifier-name
                   [:* [:or
-                       :string 
+                       :string
                        ::schemas/style-map2-entry]]]}
   [at-rule-id at-rule-id-name args]
   (let [&form (apply list
-                     (get defs/at-rules-syms-by-id at-rule-id)
+                     (get kushi.css.data/at-rules-syms-by-id at-rule-id)
                      at-rule-id-name
                      args)
         &form (resolve-form-meta &form nil)
@@ -1363,9 +1360,8 @@
       ;; what the intention was. Print humanized report via
       ;; bling.explain/explain-malli. This report should give examples of various
       ;; args profiles.
-      (explain-level-1 &form)        
-      (let [k2        (!? 'final-validator-key
-                          (or (at-rule-schema-key &form k) k))
+      (explain-level-1 &form)
+      (let [k2        (or (at-rule-schema-key &form k) k)
             validator (get schemas/css-sig-validator k2)]
         (if-not validator
 
@@ -1375,8 +1371,7 @@
               (println &form))
 
           ;; Validator was found, validate and clean args
-          (let [
-                valid? (validator &form)
+          (let [valid? (validator &form)
                 {:keys [new-style-map]
                  :as   bad-value-opts}
                 (when-not valid?
@@ -1384,7 +1379,7 @@
                       ;; TODO - Add entries for other bad types if necessary
                       ))]
 
-            (!? bad-value-opts)
+            bad-value-opts
             ;; If not valid, print something
             (when-not valid?
               (explain-level-2 k2 &form bad-value-opts))
@@ -1392,14 +1387,13 @@
             ;; Normalize existing valid args, or new (cleaned) args into
             ;; a map based on the profile, dispatch to implementation.
             (str at-rule-id
-                 " " 
+                 " "
                  at-rule-id-name
                  " {\n  "
                  (->> args
                       (mapv layer-arg)
                       (join+indent-strings "  "))
-                 "\n}")))))
-    ))
+                 "\n}")))))))
 
 
 (defn ^:public at-layer
@@ -1426,11 +1420,11 @@
   [s & args]
   (block-at-rule "@layer" s args)
   #_(str "@layer " s
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
+         " {\n  "
+         (->> args
+              (mapv layer-arg)
+              (join+indent-strings "  "))
+         "\n}"))
 
 (defn ^:public at-media
   {:examples [{:desc  "With a min-width media query"
@@ -1461,11 +1455,11 @@
   [s & args]
   (block-at-rule "@media" s args)
   #_(str "@media " s
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
+         " {\n  "
+         (->> args
+              (mapv layer-arg)
+              (join+indent-strings "  "))
+         "\n}"))
 
 
 
@@ -1497,11 +1491,11 @@
   [s & args]
   (block-at-rule "@media" s args)
   #_(str "@supports " s
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
+         " {\n  "
+         (->> args
+              (mapv layer-arg)
+              (join+indent-strings "  "))
+         "\n}"))
 
 
 (defn ^:public at-container
@@ -1524,11 +1518,11 @@
   [s & args]
   (block-at-rule "@media" s args)
   #_(str "@container " s
-       " {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
+         " {\n  "
+         (->> args
+              (mapv layer-arg)
+              (join+indent-strings "  "))
+         "\n}"))
 
 ;; -----------------------------------------------------------------------------
 ;; Descriptor block at-rules (name + declaration map)
@@ -1549,11 +1543,11 @@
                          }"]]}
               {:desc  "Multi-step percentage animation"
                :forms '[[(keyframes "fade-move"
-                                    {"0%"   {:opacity 0 
+                                    {"0%"   {:opacity 0
                                              :top     "0"}
-                                     "50%"  {:opacity 1 
+                                     "50%"  {:opacity 1
                                              :top     "50px"}
-                                     "100%" {:opacity 0 
+                                     "100%" {:opacity 0
                                              :top     "100px"}})
                          "@keyframes fade-move {
                            0% {
@@ -1570,12 +1564,13 @@
                            }}"]]}]}
   [s m]
   (let [form (list 'at-keyframes s m)
-        m    (if (or (not validate?) (m/validate ::schemas/at-keyframes form))
+        m    (if (? (or (not validate?) (m/validate ::schemas/at-keyframes form)))
                m
                (cleaned-map
                 {:m                           m
                  :id-name                     s
                  :form                        form
+                 :fq-fn-sym                   'kushi.css/at-keyframes
                  :name-validator              (m/validator ::schemas/at-keyframes-name)
                  :top-level-map-key-validator schemas/keyframe-name-validator
                  :invalid-name-section-opts   {:coll                  [s]
@@ -1586,12 +1581,12 @@
          (css-ruleset-str nil (css-block* m)))))
 
 
-(defn at-font-face 
+(defn at-font-face
   {:schema [:map]}
   [m]
   (str "@font-face "
        (rule nil
-             (reduce-kv 
+             (reduce-kv
               (fn [m k v]
                 (assoc m k (wrap-font-face-string-values k v)))
               {}
@@ -1769,7 +1764,7 @@
 (defn ^:public at-starting-style
   {:examples [{:desc  "Set starting values for a transition on first render"
                :forms '[[(at-starting-style
-                           ["#target" {:background-color "transparent"}])
+                          ["#target" {:background-color "transparent"}])
                          "@starting-style {
                            #target {
                              background-color: transparent;
@@ -1777,8 +1772,8 @@
                          }"]]}
               {:desc  "Animate a popover on open"
                :forms '[[(at-starting-style
-                           ["[popover]:popover-open" {:opacity   "0"
-                                                      :transform "scaleX(0)"}])
+                          ["[popover]:popover-open" {:opacity   "0"
+                                                     :transform "scaleX(0)"}])
                          "@starting-style {
                            [popover]:popover-open {
                              opacity: 0;
@@ -1800,7 +1795,7 @@
 (defn ^:public at-font-feature-values
   {:examples [{:desc  "Define a swash feature value"
                :forms '[[(at-font-feature-values "\"Palatino Linotype\""
-                                                  {"@swash" {:fancy 2}})
+                                                 {"@swash" {:fancy 2}})
                          "@font-feature-values \"Palatino Linotype\" {
                            @swash {
                              fancy: 2;
@@ -1808,8 +1803,8 @@
                          }"]]}
               {:desc  "Multiple feature value blocks"
                :forms '[[(at-font-feature-values "\"Roboto\""
-                                                  {"@styleset"  {:nice-style 12}
-                                                   "@ornaments" {:fleurons 1}})
+                                                 {"@styleset"  {:nice-style 12}
+                                                  "@ornaments" {:fleurons 1}})
                          "@font-feature-values \"Roboto\" {
                            @styleset {
                              nice-style: 12;
@@ -1823,30 +1818,74 @@
 
 
 
+;; ---- crit testing cruft --------
+
+;; #?(:clj
+;;    (do 
+;;      (System/getProperty "jdk.attach.allowAttachSelf")))
+
+
+;; (defn- plan [args]
+;;   (let [x (last args)]
+;;     (if (coll? x) (into [] x) x)))
+
+;; (defn- truncate [x]
+;;   (if (coll? x) (into [] (take 10 x)) x))
+
+;; (defn- profile-fn [x]                ; renamed to avoid colliding with prof/profile
+;;   (if (coll? x)
+;;     (with-meta x {:a 1})
+;;     (-> x str symbol (with-meta {:a 1}))))
+
+;; (defn- serialize [x]
+;;   (if (coll? x) (str/join " " x) x))
+
+;; (defn run-once [args]
+;;   (-> args plan truncate profile-fn serialize))
+
+;; (defn -main [& _args]
+;;   (let [args [1 2 3 (range 1000)]]
+;;     (dotimes [_ 50000000]            ; crank this until the loop runs a few seconds
+;;       (run-once args))))
+
+;; ---- crit testing cruft --------
+
+
+;; Return on Nov 6 -------------------------------------------------------------
+;;
+;; Dependency on bling.explain/explain-malli
+;;   Release should depend on new bling
+;;      (depends on new supports-color, sugar, hifi, bling)
+;; 
+;; How are keyframes supposed to work? (arg is a map?, not vectors?)
+;; 
+;; Names - `css`, or `rule`? `stylesheet` or `css`?
+;; 
+;; 
+;; -----------------------------------------------------------------------------
+
 
 ;; TODO
+;; keyframes?
+;; Test validation logic with `_` in `[data=\"foo_bar\"]`
+;; Renames to jcss
+;; perf tests vs garden
 
+
+;; -- instrumentation --
 ;; Explore working with new Malli humanize stuff
-;; Instrumentation via mx
+;; Instrumentation via mx (malli-experimental)
 ;; Bake-off and decide how to go about instrumentation for entire lib
-;; Use clnkr to do rest of validation / instrumentation
-;; Options from block-at-rule passed down
-;; POI zoom into certain area
-;; call stylesheet `css`
+;; Try agent assistance to do rest of validation / instrumentation
+;; Options from block-at-rule passed down (explain...)
+;; POI zoom into certain area (explain...)
+
+;; -- wtf --
+;; rename stylesheet `css` ?
 ;; options to `css`
 ;; memoization?
-
-;; Test validation logic with `_` in `[data=\"foo_bar\"]`
-
-;; Move fallback-value macro out of util
-;; beautify css as separate lib
-
-
-;; Refactor util namespace, don't need alot of that stuff.
-;; Refactor hydrate and remove extras
-;; Fold defs, cssfn, media, and hydrated into main css namespace. Maybe util?
-;; Remove specs.cljc. (only after you get shit working in regular kushi)
-;; Lift remainder out of css so just jcss.api, jcss.schemas, jcss.terse, maybe jcss.util
+;; Remove specs.cljc. (only after you get stuff working in regular kushi)
+;; Lift remainder out of css dir so just jcss.api, jcss.schemas, jcss.terse, maybe jcss.util
 
 
 ;; Do some perf tests vs garden.
@@ -1870,9 +1909,9 @@
   (rule ".foo" {:color :green})
 
   (rule "#other-selector"
-       (array-map
-        :.foo    :10px
-        :.height :200px)))
+        (array-map
+         :.foo    :10px
+         :.height :200px)))
 
 '(stylesheet
   {:out "file.css"}
@@ -1880,17 +1919,20 @@
 
   ["#other-selector"
    (array-map
-    :.foo    :10px
-    :.height :200px)]
+    :foo    :10px
+    :height :200px)]
 
   (at-layer "sub-layer"
             [".foo" {:color :red}]))
 
 ;; defcss       macro  (takes sel and & args, returns nil)
 ;; css          fn     (takes sel and & args, returns string)
-;; css-block    fn     (takes & args, returns string)
+;; css-block    fn     (takes & args, returns string) <- Not needed (cos single-arity css)
 ;; style          (for inline-styles that need a map, returns array map)
 ;; inline-style   (for inline-styles that need a string, returns string)
+
+
+
 
 
 ;; Road map phase two

@@ -1,24 +1,56 @@
-{:aliases       {:dev      {:extra-deps    {org.clojure/clojure                  {:mvn/version "1.12.0"}
-                                            org.clojure/clojurescript            {:mvn/version "1.12.134"}
-                                            thheller/shadow-cljs                 {:mvn/version "2.25.8"}
-                                            io.github.cognitect-labs/test-runner {:git/sha "dfb30dd",
-                                                                                  :git/tag "v0.5.1"},
-                                            org.clojure/test.check               {:mvn/version "1.1.1"}
-                                            rewrite-clj/rewrite-clj              {:mvn/version "1.1.47"}
-                                      },
-                            :extra-paths   ["dev" "test"]
-                            :ns-default    build
-                            :override-deps {design.kushi/kushi             {:local/root "../"}
-                                            design.kushi/domo              {:local/root "../domo"}
-                                            io.github.paintparty/bling     {:local/root "../../cljc/bling"}
-                                            io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
-                                            io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}
-                      },
+{:aliases       {
+                 ;; experimental, repl-based, for profiling with clj-async-profiler
+                 :profiling
+                 {:extra-deps 
+                  {com.clojure-goes-fast/clj-async-profiler {:mvn/version "1.7.0"}
+                   org.clojure/clojure                      {:mvn/version "1.12.0"}
+                   org.clojure/clojurescript                {:mvn/version "1.12.134"}
+                   thheller/shadow-cljs                     {:mvn/version "2.25.8"}
+                   io.github.cognitect-labs/test-runner     {:git/sha "dfb30dd",
+                                                             :git/tag "v0.5.1"},
+                   org.clojure/test.check                   {:mvn/version "1.1.1"}
+                   rewrite-clj/rewrite-clj                  {:mvn/version "1.1.47"}
+                   com.jakemccrary/test-refresh             {:mvn/version "0.26.0"}
+                   criterium/criterium                      {:mvn/version "0.4.6"} }
+
+                  :override-deps 
+                  {design.kushi/kushi             {:local/root "../"}
+                   design.kushi/domo              {:local/root "../domo"}
+                   design.kushi/cssyes            {:local/root "../cssyes"}
+                   io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                   io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                   io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}
+
+                  :jvm-opts   ["-Djdk.attach.allowAttachSelf"
+                               "-XX:+UnlockDiagnosticVMOptions"
+                               "-XX:+DebugNonSafepoints"]}
+                 :dev      {:extra-deps  {org.clojure/clojure                  {:mvn/version "1.12.0"}
+                                          org.clojure/clojurescript            {:mvn/version "1.12.134"}
+                                          thheller/shadow-cljs                 {:mvn/version "2.25.8"}
+                                          io.github.cognitect-labs/test-runner {:git/sha "dfb30dd",
+                                                                                :git/tag "v0.5.1"},
+                                          org.clojure/test.check               {:mvn/version "1.1.1"}
+                                          rewrite-clj/rewrite-clj              {:mvn/version "1.1.47"}
+                                          com.jakemccrary/test-refresh         {:mvn/version "0.26.0"}
+                                          criterium/criterium                  {:mvn/version "0.4.6"}
+                                          },
+                            :extra-paths ["dev" "test"]
+                            :ns-default  build
+                            :override-deps 
+                            {design.kushi/kushi             {:local/root "../"}
+                             design.kushi/domo              {:local/root "../domo"}
+                             design.kushi/cssyes            {:local/root "../cssyes"}
+                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}
+                            :main-opts   ["-m" "com.jakemccrary.test-refresh"]
+                            },
                  :snapshot {:extra-paths   ["dev"]
                             :ns-default    test-gen
                             :main-opts     ["-m" "test-gen"]
                             :override-deps {design.kushi/kushi             {:local/root "../"}
                                             design.kushi/domo              {:local/root "../domo"}
+                                            design.kushi/cssyes            {:local/root "../cssyes"}
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
@@ -26,10 +58,11 @@
                                                                                   :git/tag "v0.5.1"},
                                             org.clojure/test.check               {:mvn/version "1.1.1"}
                                             rewrite-clj/rewrite-clj              {:mvn/version "1.1.47"}
-                                      },
+                                            criterium/criterium                  {:mvn/version "0.4.6"}},
                             :extra-paths   ["test"]
                             :override-deps {design.kushi/kushi             {:local/root "../"}
                                             design.kushi/domo              {:local/root "../domo"}
+                                            design.kushi/cssyes            {:local/root "../cssyes"}
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
@@ -38,6 +71,7 @@
                             :ns-default build}},
  :deps          {org.clojure/clojure            {:mvn/version "1.12.0"}
                  design.kushi/domo              {:mvn/version "0.3.0"}
+                 design.kushi/cssyes            {:mvn/version "0.1.0"}
                  applied-science/js-interop     {:mvn/version "0.3.3"}
                  expound/expound                {:mvn/version "0.9.0"}
                  io.github.paintparty/bling     {:mvn/version "0.10.0"}
@@ -48,19 +82,20 @@
                  funcool/cuerdas                {:mvn/version "2025.05.26-411"}
                  com.github.danlentz/clj-figlet {:mvn/version "0.1.4"}
 
-           ;; temp
+                 ;; temp
                  org.flatland/ordered           {:mvn/version "1.15.12"}
 
-           ;; for testing & profiling
+                 ;; for testing & profiling
                  com.taoensso/tufte             {:mvn/version "2.6.3"}
                  metosin/malli                  {:mvn/version "0.18.0"}
 
-           ;; for test gen
+                 ;; for test gen
                  rewrite-clj/rewrite-clj        {:mvn/version "1.1.47"}
-           }
+                 }
 
  :override-deps {design.kushi/kushi             {:local/root "../"}
                  design.kushi/domo              {:local/root "../domo"}
+                 design.kushi/cssyes            {:local/root "../cssyes"}
                  io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                  io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                  io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}

@@ -3,8 +3,8 @@
    [fireworks.core :refer [? !? ?> !?>]]
    [clojure.string :as string]
    [clojure.spec.alpha :as s]
-   [kushi.css.util :as util :refer [keyed partition-by-spec]]
-   [kushi.css.defs :as defs] ))
+   [kushi.css.util :as util :refer [keyed]]
+   [kushi.css.data :as data] ))
 
 
 ;; -----------------------------------------------------------------------------
@@ -266,7 +266,7 @@
   #(let [nm (name %)]
      (when-not (string/starts-with? nm ":")
        (when-let [[_ x] (re-find #"^([a-z]+)" nm)]
-         (contains? defs/pseudo-classes-set (keyword x))))))
+         (contains? data/pseudo-classes-set (keyword x))))))
 
 (s/def ::namespaced-kw
   #(re-find #"^:[a-z0-9-_\.]+/[a-z]+$" (str %)))
@@ -412,6 +412,19 @@
 #_(s/def ::quoted-symbol
   (s/and (s/coll-of symbol? :kind seq? :count 2)
          #(= 'quote (first %))))
+
+
+(defn partition-by-spec
+  "Given a coll and a spec, returns a vector of two vectors. The first vector
+   contains all the values from coll that satisfy the spec. The second vector
+   contains all the values from the coll that do not satisfy the spec."
+  [spec coll]
+  (let [ret* (reduce (fn [acc v]
+                       (let [k (if (s/valid? spec v) :valid :invalid)]
+                         (assoc acc k (conj (k acc) v))))
+                     {:valid [] :invalid []}
+                     coll)]
+    [(:valid ret*) (:invalid ret*)]))
 
 (defn conformed-args 
   "Returns a vector of `[conformed-args invalid-args]`"
