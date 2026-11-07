@@ -1,4 +1,4 @@
-(ns kushi.css.data)
+(ns jcss.data)
 
 (def lvfha-pseudos-order
   '{&:link    0

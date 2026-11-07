@@ -1,4 +1,4 @@
-(ns kushi.css.util
+(ns jcss.util
   (:require
    [fireworks.core :refer [? !? ?> !?>]]
    [fireworks.pp :refer [pprint]]

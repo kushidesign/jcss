@@ -11,11 +11,11 @@
             [clojure.string :as str]
             [bling.core :refer [callout print-bling bling]]
             [lasertag.core]
-            [kushi.css.schemas :as schemas]
+            [jcss.schemas :as schemas]
             [malli.core :as m]
-            [kushi.css.util :refer [when-> when->>]]
+            [jcss.util :refer [when-> when->>]]
             [cssyes.core :refer [printcss]]
-            [kushi.css :refer [css-comment at-keyframes at-font-face at-layer stylesheet rule #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css-comment at-keyframes at-font-face at-layer stylesheet rule #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -35,7 +35,7 @@
 #_(deftest invalid-args
     "These test if the arguments do NOT validate.
    Expect them to issue warnings, which can be turned off manually via:
-   `kushi.css/suppress-warnings-during-dev-for-testing-warnings?`"
+   `jcss.api/suppress-warnings-during-dev-for-testing-warnings?`"
     (testing "Expected a css value"
       (is (do
             (rule ".foo" {:p {:color :red}})

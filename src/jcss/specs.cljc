@@ -1,10 +1,10 @@
-(ns kushi.css.specs
+(ns jcss.specs
   (:require 
    [fireworks.core :refer [? !? ?> !?>]]
    [clojure.string :as string]
    [clojure.spec.alpha :as s]
-   [kushi.css.util :as util :refer [keyed]]
-   [kushi.css.data :as data] ))
+   [jcss.util :as util :refer [keyed]]
+   [jcss.data :as data] ))
 
 
 ;; -----------------------------------------------------------------------------

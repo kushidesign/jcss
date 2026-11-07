@@ -22,6 +22,10 @@
   test:cljs     {:doc  "Run tests in cljs, with shadow-cljs and karma"
                  :task (shell "npm" "test")} 
 
+  snapshot      {:doc  "Update ^:snapshot deftest expected values in place. Args: [f-sym ns-sym], defaults to jcss.api/rule core-test."
+                 :task (apply clojure "-M:snapshot" (or (seq *command-line-args*)
+                                                        ["jcss.api/rule" "core-test"]))}
+
   test:all      {:doc     "Run the test suite for all target platforms."
                  :depends [test test:bb test:jolt test:cljs]}
 

@@ -1,9 +1,9 @@
-(ns kushi.css.schemas
+(ns jcss.schemas
   (:require [clojure.string :as str]
             [fireworks.core :refer [!? ?]]
-            [kushi.css.data]
+            [jcss.data]
             [lasertag.core :as lasertag]
-            [kushi.css.util :as util :refer [when-> when->>]]
+            [jcss.util :as util :refer [when-> when->>]]
             [malli.core :as m]
             [malli.registry :as mr]))
 
@@ -156,7 +156,7 @@
       (let [end (or (str/index-of s " ")
                     (count s))]
         (when-> (subs s 3 end) 
-                kushi.css.data/at-rules)))))
+                jcss.data/at-rules)))))
 
 (defn valid-css-selector? [x] (re-find css-selector-re (name x)))
 
@@ -216,7 +216,7 @@
      [:and
       symbol?
       [:fn {:desc            "A string that starts with a valid CSS at-rule name"
-            :must-start-with (mapv #(str "at-" %) kushi.css.data/at-rules)}
+            :must-start-with (mapv #(str "at-" %) jcss.data/at-rules)}
        valid-at-rule]]
 
      ::at-keyframes-name
@@ -284,7 +284,7 @@
      [:fn #(let [nm (name %)]
              (when-not (str/starts-with? nm ":")
                (when-let [[_ x] (re-find #"^([a-z]+)" nm)]
-                 (contains? kushi.css.data/pseudo-classes-set (keyword x)))))]
+                 (contains? jcss.data/pseudo-classes-set (keyword x)))))]
 
      ::namespaced-kw
      [:fn #(re-find #"^:[a-z0-9-_\.]+/[a-z]+$" (str %))]
@@ -528,7 +528,7 @@
                              (rule ".bar" {:color :black})
                              (rule ".baz" {:margin :2px}))
                   '(at-keyframes "fade"
-                                 {Some closure libraries have a dot in the name. Is this a thing outside of the closure ecosystem, like in JavaScript or Python?:from {:opacity 0}
+                                 {:from {:opacity 0}
                                   :to   {:opacity 0}})]}
       [::ruleset                ::maybe-ruleset]
       [::at-keyframes           ::maybe-at-keyframes]
@@ -643,7 +643,7 @@
 (defn conformed-args
   "Returns a map of {:conformed-args parsed-args :invalid-args invalid-args}.
   Partitions args into valid/invalid, then parses the valid portion.
-  Mirrors the interface of kushi.css.specs/conformed-args."
+  Mirrors the interface of jcss.specs/conformed-args."
   [args]
   (let [all-valid?   (m/validate ::sx-args args {:registry registry})
         valid-args   (if all-valid? args

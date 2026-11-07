@@ -62,6 +62,13 @@
       (snapshot-deftest? loc) true
       :else                   (recur (z/up loc)))))
 
+(defn- inside-uneval? [zloc]
+  (loop [loc zloc]
+    (cond
+      (nil? loc)              false
+      (= :uneval (z/tag loc)) true
+      :else                   (recur (z/up loc)))))
+
 (defn- snapshot-is-form? [zloc f-sym]
   (try
     (let [s (z/sexpr zloc)]
@@ -92,7 +99,7 @@
   the call and replaces result with the actual return value.
   Formatting outside the changed nodes is preserved.
 
-  Example: (snapshot-runner 'kushi.css/css-rule 'core-test)"
+  Example: (snapshot-runner 'jcss.api/rule 'core-test)"
   [f-sym ns-sym]
   (let [file (find-ns-file ns-sym)]
     (when-not file
@@ -101,7 +108,8 @@
                    (if (z/end? zloc)
                      zloc
                      (if (and (snapshot-is-form? zloc f-sym)
-                              (inside-snapshot-deftest? zloc))
+                              (inside-snapshot-deftest? zloc)
+                              (not (inside-uneval? zloc)))
                        (recur (z/next (replace-result zloc f-sym)))
                        (recur (z/next zloc)))))]
       (spit file (z/root-string result))
@@ -109,8 +117,8 @@
 
 (defn -main [& [f-sym-str ns-sym-str]]
   (when (or (nil? f-sym-str) (nil? ns-sym-str))
-    (println "Usage: clojure -M:snapshot <f-sym> <ns-sym>")
-    (println "  e.g. clojure -M:snapshot kushi.css/css-rule core-test")
+    (println "Usage: bb snapshot <f-sym> <ns-sym>")
+    (println "  e.g. bb snapshot jcss.api/rule core-test")
     (System/exit 1))
   (let [f-sym   (symbol f-sym-str)
         ns-part (namespace f-sym)]

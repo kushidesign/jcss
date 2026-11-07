@@ -1,4 +1,4 @@
-(ns kushi.css.terse
+(ns jcss.terse
   (:require 
    [clojure.string :as string]))
 

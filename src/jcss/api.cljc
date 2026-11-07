@@ -1,5 +1,5 @@
 
-(ns kushi.css
+(ns jcss.api
   (:require
    [bling.core :refer [bling callout point-of-interest]]
    [bling.hifi :refer [hifi]]
@@ -9,17 +9,17 @@
    [fireworks.core :refer [!? ? pprint]]
    [fireworks.messaging]
    [fireworks.sample]
-   [kushi.css.data]
-   [kushi.css.schemas :as schemas]
-   [kushi.css.util :as util :refer [collect
-                                    keyed
-                                    spaces
-                                    more-than-one?
-                                    vec-of-vecs?
-                                    nameable?
-                                    when->>
-                                    when->]]
-   [kushi.css.terse :as terse]
+   [jcss.data]
+   [jcss.schemas :as schemas]
+   [jcss.util :as util :refer [collect
+                               keyed
+                               spaces
+                               more-than-one?
+                               vec-of-vecs?
+                               nameable?
+                               when->>
+                               when->]]
+   [jcss.terse :as terse]
    [lasertag.core :as lasertag]
    [malli.core :as m]))
 
@@ -54,7 +54,7 @@
 ;; -----------------------------------------------------------------------------
 
 
-(def default-kushi-responsive
+(def default-breakpoints
   [:xsm {:min-width :480px}
    :sm {:min-width :640px}
    :md {:min-width :768px}
@@ -64,7 +64,7 @@
 
 (defn media* [vc] (apply array-map vc))
 
-(def media (media* default-kushi-responsive))
+(def media (media* default-breakpoints))
 
 (def media-nsqkw
   (apply array-map
@@ -252,7 +252,7 @@
                           (-> %
                               :schema
                               m/form
-                              (= [:fn kushi.css.schemas/valid-style-map?])))
+                              (= [:fn jcss.schemas/valid-style-map?])))
                       (->> % :in vec (get-in (vec &form))))))
 
         {:keys [new-style-map bad-entries*]}
@@ -868,7 +868,7 @@
   (into []
         (sort-by #(->> %
                        first
-                       (get kushi.css.data/lvfha-pseudos-order-strs))
+                       (get jcss.data/lvfha-pseudos-order-strs))
                  coll)))
 
 (defn- sorted-other [coll]
@@ -1109,7 +1109,7 @@
           :line   (-> &form meta :line)
           :column (-> &form meta :column)
           :file   (str *ns*)
-          :regex  #"^kushi\.css"})))))
+          :regex  #"^jcss\."})))))
 
 
 
@@ -1134,7 +1134,7 @@
                  {:m                           m
                   :id-name                     sel
                   :form                        form
-                  :fq-fn-sym                   'kushi.css/rule
+                  :fq-fn-sym                   'jcss.api/rule
                   :name-validator              (m/validator ::schemas/css-selector)
                   :invalid-name-section-opts   {:coll                  [sel]
                                                 :label                 "Invalid CSS selector:"
@@ -1193,7 +1193,7 @@
                 :padding-left  padding-left}
                (bling
                 [:p.italic (str (when display-emojis? "💥 ")
-                                "Invalid args to " (hifi 'kushi.css/at-keyframes))]
+                                "Invalid args to " (hifi 'jcss.api/at-keyframes))]
                 [:p (hifi form {:margin-inline-start margin-inline-start})]
 
                 (invalid-values-section
@@ -1350,7 +1350,7 @@
                        ::schemas/style-map2-entry]]]}
   [at-rule-id at-rule-id-name args]
   (let [&form (apply list
-                     (get kushi.css.data/at-rules-syms-by-id at-rule-id)
+                     (get jcss.data/at-rules-syms-by-id at-rule-id)
                      at-rule-id-name
                      args)
         &form (resolve-form-meta &form nil)
@@ -1570,7 +1570,7 @@
                 {:m                           m
                  :id-name                     s
                  :form                        form
-                 :fq-fn-sym                   'kushi.css/at-keyframes
+                 :fq-fn-sym                   'jcss.api/at-keyframes
                  :name-validator              (m/validator ::schemas/at-keyframes-name)
                  :top-level-map-key-validator schemas/keyframe-name-validator
                  :invalid-name-section-opts   {:coll                  [s]
@@ -1849,20 +1849,6 @@
 ;;       (run-once args))))
 
 ;; ---- crit testing cruft --------
-
-
-;; Return on Nov 6 -------------------------------------------------------------
-;;
-;; Dependency on bling.explain/explain-malli
-;;   Release should depend on new bling
-;;      (depends on new supports-color, sugar, hifi, bling)
-;; 
-;; How are keyframes supposed to work? (arg is a map?, not vectors?)
-;; 
-;; Names - `css`, or `rule`? `stylesheet` or `css`?
-;; 
-;; 
-;; -----------------------------------------------------------------------------
 
 
 ;; TODO
