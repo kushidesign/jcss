@@ -66,6 +66,15 @@
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
+                 ;; for `bb reports`, used with :test
+                 :reports   {:extra-paths ["dev"]
+                             :main-opts   ["-m" "report-preview"]}
+                 ;; for jolt, used with :test via `bb test:jolt`. jolt does not provide
+                 ;; clojure.spec.alpha, which fireworks requires.
+                 :jolt-test {:extra-deps {org.clojure/spec.alpha {:mvn/version "0.5.238"}}
+                             :main-opts  ["-m" "cognitect.test-runner"]}
+                 ;; for shadow-cljs.edn, used with :test via `bb test:cljs`
+                 :cljs     {:extra-deps {thheller/shadow-cljs {:mvn/version "3.4.11"}}}
                  :build    {:deps       {io.github.clojure/tools.build {:mvn/version "0.10.5"}
                                          slipset/deps-deploy           {:mvn/version "0.2.2"}}
                             :ns-default build}},

@@ -2,7 +2,10 @@
   "name": "jcss",
   "version": "1.0.0",
   "private": true,
+  "scripts": {
+    "test": "shadow-cljs compile node-test && node out/node-test/test.js"
+  },
   "devDependencies": {
-    "shadow-cljs": "latest"
+    "shadow-cljs": "3.4.11"
   }
 }

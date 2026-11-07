@@ -13,18 +13,27 @@
   test:bb       {:doc         "Run the test suite using Babashka."
                  :extra-paths ["test"]
                  :extra-deps  {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" 
-                                                                     :git/sha "dfb30dd"}}
+                                                                     :git/sha "dfb30dd"}
+                               ;; Same local checkouts as the deps.edn overrides
+                               io.github.paintparty/bling           {:local/root "../../cljc/bling"}
+                               io.github.paintparty/fireworks       {:local/root "../../cljc/fireworks"}
+                               io.github.paintparty/lasertag        {:local/root "../../cljc/lasertag"}
+                               design.kushi/cssyes                  {:local/root "../cssyes"}
+                               metosin/malli                        {:mvn/version "0.18.0"}}
                  :task        (exec 'cognitect.test-runner.api/test)}
 
   test:jolt     {:doc  "Run tests in jolt"
-                 :task (shell "jolt" "-M:jolt-test")} 
+                 :task (shell "jolt" "-M:test:jolt-test")} 
 
   test:cljs     {:doc  "Run tests in cljs, with shadow-cljs and karma"
                  :task (shell "npm" "test")} 
 
   snapshot      {:doc  "Update ^:snapshot deftest expected values in place. Args: [f-sym ns-sym], defaults to jcss.api/rule core-test."
-                 :task (apply clojure "-M:snapshot" (or (seq *command-line-args*)
+                 :task (apply clojure "-M:test:snapshot" (or (seq *command-line-args*)
                                                         ["jcss.api/rule" "core-test"]))}
+
+  reports       {:doc  "Show the report data and the default printed warning for each invalid-args test case. Optional arg filters by testing label."
+                 :task (apply clojure "-M:test:reports" *command-line-args*)}
 
   test:all      {:doc     "Run the test suite for all target platforms."
                  :depends [test test:bb test:jolt test:cljs]}

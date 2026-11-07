@@ -1,7 +1,8 @@
 (ns core-test
   (:require #?(:clj  [clojure.test :refer [deftest is testing]]
                :cljs [cljs.test :refer-macros [deftest is testing]])
-            #?(:clj [criterium.core :as crit])
+            ;; criterium is JVM only, and not on the bb classpath
+            #?@(:bb [] :clj [[criterium.core :as crit]])
             [clojure.walk :as walk]
             [clojure.pprint :refer [pprint]]
             [fireworks.core :refer [? !? ?> !?>]]
@@ -11,10 +12,11 @@
             [clojure.string :as str]
             [bling.core :refer [callout print-bling bling]]
             [lasertag.core]
+            [jcss.report :as report :refer [capture]]
             [jcss.schemas :as schemas]
             [malli.core :as m]
-            [jcss.util :refer [when-> when->> str-ml]]
-            [cssyes.core :refer [printcss]]
+            [jcss.util :refer [when-> when->> str-ml unquoted]]
+            [cssyes.core :refer [print-css]]
             [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer stylesheet rule #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
@@ -28,88 +30,236 @@
                          :warmup-jit-period     1000000  ;; 0.5 sec warmup
                          :target-execution-time 10000})] ;; 10 ms per sample (way fewer calls)
          (crit/quick-bench (tag-map [1 2 3])))
-       #_(crit/quick-bench (tag-map fireworks.sample/my-data-type))))
+       #_(crit/quick-bench (tag-map fireworks.sample/my-data-type)))
+     ;; Without a :cljs branch, #_ would discard the next form in cljs
+     :cljs nil)
 
 
 
-#_(deftest invalid-args
-    "These test if the arguments do NOT validate.
-   Expect them to issue warnings, which can be turned off manually via:
-   `jcss.api/suppress-warnings-during-dev-for-testing-warnings?`"
-    (testing "Expected a css value"
-      (is (do
-            (rule ".foo" {:p {:color :red}})
-            (false? (validate {:p {:color :red}})))))
+(deftest ^:snapshot invalid-args
+  ;; Each call has invalid args. `capture` collects the reports instead of
+  ;; printing them, so each assertion checks the returned css and the reports.
+  ;; Fill in or update the expected values with:
+  ;; bb snapshot jcss.report/capture core-test
+  (testing "invalid-args, style map entry: colon with no leading &"
+    (is (= (capture (rule ".foo" {:c:p :red :color :blue}))
+           '{:result ".foo {\n  color: blue;\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/rule
+               :form (rule ".foo" {:color :blue :c:p :red})
+               :invalid {:style-map-entries [[:c:p :red]]}
+               :outcome :stripped}]})))
 
-    (testing "bad prop, contains colon with no leading `&`"
-      (is (do
-            (rule ".foo" {:c:p {:color :red}})
-            (false? (validate {:c:p :red})))))
+  (testing "invalid-args, style map key is an integer"
+    (is (= (capture (rule ".foo" {12 :red}))
+           '{:result ".foo {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/rule
+               :form (rule ".foo" {12 :red})
+               :invalid {:style-map-entries [[12 :red]]}
+               :outcome :stripped}]})))
 
-    (testing "expected map as value"
-      (is (do
-            (rule ".foo" {:&p :red})
-            (false? (validate ".foo" {:&p :red})))))
+  (testing "invalid-args, empty vector as value"
+    (is (= (capture (rule ".foo" {:border []}))
+           '{:result ".foo {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/rule
+               :form (rule ".foo" {:border []})
+               :invalid {:style-map-entries [[:border []]]}
+               :outcome :stripped}]})))
 
-    (testing "expected css-value (not map)"
-      (is (do
-            (rule ".foo" {:p {:color :red}})
-            (false? (validate ".foo" {:p {:color :red}})))))
+  (testing "invalid-args, bad selector"
+    (is (= (capture (rule "{}" {:c :red}))
+           '{:result "{} {\n  color: red;\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/rule
+               :form (rule "{}" {:c :red})
+               :invalid {:selector ["{}"]}
+               :outcome :passed-through}]})))
 
-    (testing "missing selector"
-      (is (do
-            (rule {:c :red})
-            (false? (validate {:c :red})))))
+  (testing "invalid-args, single style map"
+    (is (= (capture (css {:c:p :red :color :blue}))
+           '{:result "{\n  color: blue;\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css {:color :blue :c:p :red})
+               :invalid {:style-map-entries [[:c:p :red]]}
+               :outcome :stripped}]})))
 
-    (testing "bad style-map key (integer)"
-      (is (do
-            (rule ".foo" {12 :red})
-            (false? (validate ".foo" {12 :red})))))
+  (testing "invalid-args, bad @keyframes offset"
+    (is (= (capture (at-keyframes "fade" {:middle {:opacity 0}
+                                          :to     {:opacity 1}}))
+           '{:result "@keyframes fade {\n  to {\n    opacity: 1;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-keyframes
+               :form (at-keyframes "fade" {:middle {:opacity 0} :to {:opacity 1}})
+               :invalid {:top-level-keys [:middle]}
+               :outcome :stripped}]})))
 
-    (testing "bad style-map key (vector)"
-      (is (do
-            (rule ".foo" {[] :red})
-            (false? (validate ".foo" {[] :red})))))
+  (testing "invalid-args, bad @keyframes name"
+    (is (= (capture (at-keyframes "1fade" {:from {:opacity 0}}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-keyframes
+               :form (at-keyframes "1fade" {:from {:opacity 0}})
+               :invalid {:keyframes-name ["1fade"]}
+               :outcome :nil-returned}]})))
 
-    (testing "bad style-map key (map)"
-      (is (do
-            (rule ".foo" {{} :red})
-            (false? (validate ".foo" {{} :red})))))
+  (testing "invalid-args, bad entry nested in a keyframe"
+    (is (= (capture (at-keyframes "fade" {:from {:c:p :red}}))
+           '{:result "@keyframes fade {\n  from {\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-keyframes
+               :form (at-keyframes "fade" {:from {:c:p :red}})
+               :invalid {:style-map-entries [[:c:p :red]]}
+               :outcome :stripped}]})))
 
-    (testing "extra-arg"
-      (is (do
-            (rule ".foo" {:c :red} 12)
-            (false? (validate ".foo" {:c :red} 12)))))
+  (testing "schema-mismatch, bad entry in a block at-rule ruleset"
+    (is (= (capture (at-layer "base" [".foo" {:c:p :red}]))
+           '{:result "@layer base {\n  .foo {\n    c:p: red;\n  }\n}"
+             :reports
+             [{:jcss.report/type :schema-mismatch
+               :jcss.report/level :warning
+               :fn jcss.api/at-layer
+               :form (at-layer "base" [".foo" {:c:p :red}])
+               :schema :jcss.schemas/block-at-rule
+               :outcome :passed-through
+               :invalid {:style-map-entries [[:c:p :red]]}
+               :new-style-map {}}]})))
 
-    (testing "quoted list must start with symbol"
-      (is (do
-            (rule ".foo" {:p '(:calc (+ :1px :2px))})
-            (false? (validate ".foo" {:p '(:calc (+ :1px :2px))})))))
+  (testing "schema-mismatch, block at-rule arg is a number"
+    (is (= (capture (at-layer "base" 42))
+           '{:result "@layer base {\n  \n}"
+             :reports
+             [{:jcss.report/type :schema-mismatch
+               :jcss.report/level :warning
+               :fn jcss.api/at-layer
+               :form (at-layer "base" 42)
+               :schema :jcss.schemas/block-at-rule
+               :outcome :passed-through}]})))
 
-    (testing "bad arg (vector)"
-      (is (do
-            (rule ".foo" [])
-            (false? (validate ".foo" [])))))
+  (testing "schema-mismatch, unknown at-rule"
+    (is (= (capture (css "@foo bar" {:c :red}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :schema-mismatch
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (at-foo "bar" {:c :red})
+               :schema :jcss.schemas/at-rule
+               :outcome :nil-returned}]})))
 
-    (testing "bad arg (number)"
-      (is (do
-            (rule ".foo" 42)
-            (false? (validate ".foo" 42)))))
+  (testing "unrecognized-args, block at-rule name is a keyword"
+    (is (= (capture (at-layer :base [".foo" {:c :red}]))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :unrecognized-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-layer
+               :form (at-layer :base [".foo" {:c :red}])
+               :schema :jcss.schemas/css-args-schema-loose}]})))
 
-    (testing "bad arg (string)"
-      (is (do
-            (rule ".foo" "bar")
-            (false? (validate ".foo" "bar")))))
+  (testing "invalid-at-rule-selector"
+    (is (= (capture (css "@" {:color :red}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-at-rule-selector
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@" {:color :red})
+               :invalid {:selector ["@"]}
+               :outcome :nil-returned}]})))
 
-    (testing "bad arg (keyword)"
-      (is (do
-            (rule ".foo" :bar)
-            (false? (validate ".foo" :bar)))))
+  (testing "invalid-args-shape, selector with no style map"
+    (is (= (capture (css ".foo"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css ".foo")
+               :usage-forms
+               [(css {:color :red})
+                (css ".foo" {:color :red})
+                (css "@keyframes fade" {:from {:opacity 0} :to {:opacity 1}})
+                (css "@import url(foo.css)")]
+               :outcome :nil-returned}]})))
 
-    (testing "empty vector"
-      (is (do
-            (rule ".foo" {:border []})
-            (false? (validate ".foo" {:border []}))))))
+  (testing "invalid-args-shape, @keyframes with two maps"
+    (is (= (capture (css "@keyframes fade" {:from {:opacity 0}} {:to {:opacity 1}}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@keyframes fade" {:from {:opacity 0}} {:to {:opacity 1}})
+               :usage-forms
+               [(css
+                 "@keyframes slide-in"
+                 {:from {:transform "translateX(0%)"}
+                  :to {:transform "translateX(100%)"}})]
+               :outcome :nil-returned}]})))
+
+  (testing "unknown-breakpoint"
+    (is (= (capture (rule ".foo" {:media/huge {:color :red}}))
+           '{:result ".foo {\n  @media not all {\n    color: red;\n  }\n}"
+             :reports
+             [{:jcss.report/type :unknown-breakpoint
+               :jcss.report/level :warning
+               :breakpoint :media/huge
+               :known [:media/lg :media/md :media/sm :media/xl :media/xsm :media/xxl]
+               :outcome :fallback}]})))
+
+  (testing "unsupported-at-rule"
+    (is (= (capture (css "@import url(foo.css)"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :unsupported-at-rule
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (at-import "url(foo.css)")
+               :schema :jcss.schemas/at-rule
+               :outcome :nil-returned}]}))))
+
+(deftest invalid-args-reports-conform
+  ;; Every report from the calls in `invalid-args` matches jcss.report/Report.
+  (doseq [r (:reports
+             (capture
+              (rule ".foo" {:c:p :red :color :blue})
+              (rule ".foo" {12 :red})
+              (rule ".foo" {:border []})
+              (rule "{}" {:c :red})
+              (css {:c:p :red :color :blue})
+              (at-keyframes "fade" {:middle {:opacity 0} :to {:opacity 1}})
+              (at-keyframes "1fade" {:from {:opacity 0}})
+              (at-keyframes "fade" {:from {:c:p :red}})
+              (at-layer "base" [".foo" {:c:p :red}])
+              (at-layer "base" 42)
+              (css "@foo bar" {:c :red})
+              (at-layer :base [".foo" {:c :red}])
+              (css "@" {:color :red})
+              (css ".foo")
+              (css "@keyframes fade" {:from {:opacity 0}} {:to {:opacity 1}})
+              (rule ".foo" {:media/huge {:color :red}})
+              (css "@import url(foo.css)")))]
+    (is (report/valid-report? r)
+        (pr-str (m/explain report/Report r)))))
 
 (deftest ^:snapshot basic
   (testing "single prop and value"
@@ -267,12 +417,12 @@
 
   (testing "single style map, bad entry is stripped"
     (is (=
-         (css {:color :red
-               :s     {:color :blue}})
+         (:result (capture (css {:color :red
+                                 :s     {:color :blue}})))
          "{\n  color: red;\n}")))
 
-  (testing "single non-map, non-at-rule arg returns nil and prints a report"
-    (is (nil? (css ".foo"))))
+  (testing "single non-map, non-at-rule arg returns nil and reports"
+    (is (nil? (:result (capture (css ".foo"))))))
 
   (testing "ruleset"
     (is (=
@@ -290,31 +440,40 @@
                                  :to   {:opacity 1}})
            expected))))
 
-  (testing "unknown at-rule returns nil and prints a report"
-    (is (nil? (css "@nonsense foo" {}))))
+  (testing "unknown at-rule returns nil and reports"
+    (is (nil? (:result (capture (css "@nonsense foo" {}))))))
 
   (testing "extra whitespace in at-rule selector is trimmed"
     (is (=
          (css "@keyframes  fade " {:from {:opacity 0}})
          "@keyframes fade {\n  from {\n    opacity: 0;\n  }\n}")))
 
-  (testing "invalid @keyframes name returns nil and prints a report"
-    (is (nil? (css "@keyframes 12" {:from {:opacity 0}})))))
+  (testing "invalid @keyframes name returns nil and reports"
+    (is (nil? (:result (capture (css "@keyframes 12" {:from {:opacity 0}})))))))
 
+;; Experimental: a deftest pattern for testing public fns against the quoted
+;; examples in the :examples entry of their metadata map. at-keyframes is the
+;; first fn tested this way.
+;;
 ;; Checks every example in the :examples metadata of at-keyframes against the
 ;; actual output. Expected strings are indented for readability in the source,
-;; so they are normalized with str-ml. JVM only, because it resolves the
-;; example's fn symbol with ns-resolve.
-#?(:clj
-   (deftest at-keyframes-examples
-     (doseq [{:keys [desc forms]} (:examples (meta #'at-keyframes))
-             [form expected]      forms]
-       (testing desc
-         (is (=
-              (apply (ns-resolve 'jcss.api (first form)) (rest form))
-              (str-ml expected)))))))
+;; so they are normalized with str-ml. Each example's fn symbol is looked up in
+;; `fns-by-sym`, so a fn used in a new example must be added there.
+(deftest at-keyframes-examples
+  (let [fns-by-sym {'at-keyframes at-keyframes
+                    'css          css}]
+    (doseq [{:keys [desc forms]} (:examples (meta #'at-keyframes))
+            [form expected]      (unquoted forms)
+            :let [f (fns-by-sym (first form))]]
+      (testing desc
+        (is (some? f)
+            (str "No fn for " (first form) " in fns-by-sym"))
+        (when f
+          (is (=
+               (apply f (rest form))
+               (str-ml expected))))))))
 
-#_(printcss (rule ".foo" {:media/xl                                         {:color :orange}
+#_(print-css (rule ".foo" {:media/xl                                         {:color :orange}
                           :media/sm                                         {:color :blue}
                           "@supports(color: color-mix(in oklch, red, red))" {:color :blue}
                           :&:active
@@ -337,50 +496,50 @@
            :text-align :center
            :fs         :18px}))
 
-(defn printcss+ [label s]
+(defn print-css+ [label s]
   (print-bling [:bold.gray-bg.white (str " " label " ")])
-  (some-> s printcss)
+  (some-> s print-css)
   (print-bling [:bold.light-grey (str/join (repeat (+  2 (count label)) "━"))])
   (println "\n")
   (println "\n"))
 
 #_(do
-    (printcss+
+    (print-css+
      "Ruleset with map as body"
      (rule ".foo"
            {:color :red}))
 
-    (printcss+
+    (print-css+
      "Ruleset with map as body, bad entries"
      (rule ".foo"
            {:color :red
             :s     {:color :red}
             :p     {:color :gold}}))
 
-    (printcss+
+    (print-css+
      "CSS block with map as body"
      (rule {:color :red}))
 
-    (printcss+
+    (print-css+
      "Keyframes with map, bad map entry"
      (rule "@keyframes foo"
            {:10% {:color :red}
             :blow {:bgc :gold}}))
 
-    #_(printcss+
+    #_(print-css+
        "charset at-rule"
        (rule "@charset"
              "utf-8"))
 
-    #_(printcss+
+    #_(print-css+
        "at-rule, bad name"
        (rule "@dumb" {:color :red}))
 
-    #_(printcss+
+    #_(print-css+
        "Bad second args"
        (rule ".foo" 12)))
 
-#_(printcss+
+#_(print-css+
    "nested rule"
    (rule "@layer foo"
          {".bar" {:color :black}}))
@@ -466,7 +625,7 @@
 #_(explain-malli ::schemas/css-prop-stack+style-map
                  [:&p {:color :black 22 :gold}])
 
-#_(printcss
+#_(print-css
    (stylesheet
     (keyframes "goo"
                {:10% {:color :red}
@@ -496,7 +655,7 @@
                       ;;  12    :gold
                       :girl :yes}})))
 
-#_(printcss+
+#_(print-css+
    "nested rule"
    (css* "@layer foo" (css* ".bar" {:color :black})))
 

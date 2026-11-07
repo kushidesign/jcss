@@ -28,6 +28,15 @@
 (defn nameable? [x]
   (or (string? x) (keyword? x) (symbol? x)))
 
+(defn unquoted
+  "If `x` is a quoted form, (quote form), returns form, otherwise x.
+   In cljs, var metadata is not evaluated, so a quoted value in it, such as
+   the :forms in :examples, is still (quote form) at runtime."
+  [x]
+  (if (and (seq? x) (= 'quote (first x)))
+    (second x)
+    x))
+
 ;; REMOVE?
 ;; (defn stringify [x]
 ;;   (if (nameable? x) (name x) (str x)))

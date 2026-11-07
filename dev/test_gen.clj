@@ -1,7 +1,10 @@
 (ns test-gen
   (:require [clojure.string :as str]
+            [clojure.pprint :as pp]
             [fireworks.core :refer [? !? ?> !?>]]
             [clojure.walk :as walk]
+            [rewrite-clj.node :as n]
+            [rewrite-clj.parser :as p]
             [rewrite-clj.zip :as z]))
 
 ;; ---- snapshot (pure sexpr transformer) --------------------------------
@@ -81,17 +84,54 @@
                   (= (name f-sym) (name (first (second eq))))))))
     (catch Exception _ false)))
 
+(defn- without-commas
+  "Removes the commas pprint puts between map entries. Commas inside strings
+  are untouched."
+  [node]
+  (if (n/inner? node)
+    (n/replace-children node
+                        (->> (n/children node)
+                             (remove n/comma?)
+                             (map without-commas)))
+    node))
+
+(defn- expected-str
+  "Source text for `actual` as the expected value of a snapshot test.
+
+  Collections are pretty printed and quoted, so any lists and symbols inside
+  them stay data when the test runs. `col` is the 1-based column where the
+  text starts, used to indent continuation lines."
+  [actual col]
+  (if (coll? actual)
+    (->> (binding [*print-namespace-maps*  false
+                   pp/*print-right-margin* 80]
+           (with-out-str (pp/pprint actual)))
+         str/trim-newline
+         p/parse-string
+         without-commas
+         n/string
+         str/split-lines
+         (str/join (str "\n" (str/join (repeat col " "))))
+         (str "'"))
+    (pr-str actual)))
+
 (defn- replace-result
   "Surgically replaces only the expected-result node in (is (= (f ...) result)),
-  preserving all surrounding whitespace and comments."
-  [zloc f-sym]
+  preserving all surrounding whitespace and comments.
+
+  The call is evaluated in `ns-sym`, so unqualified symbols inside its args,
+  such as the `rule` in (capture (rule ...)), resolve as they do in the test."
+  [zloc f-sym ns-sym]
   (let [fn-call   (-> zloc z/sexpr second second)
         qual-call (cons f-sym (rest fn-call))
         actual    (do (println "\n\n")
-                      (eval qual-call))
+                      (binding [*ns* (the-ns ns-sym)]
+                        (eval qual-call)))
         ;; Navigate: (is ...) -> is, -> (= ...) -> =, -> (f ...), -> result
-        res-zloc  (-> zloc z/down z/right z/down z/right z/right)]
-    (z/replace res-zloc (z/node (z/of-string (pr-str actual))))))
+        res-zloc  (-> zloc z/down z/right z/down z/right z/right)
+        [_ col]   (z/position res-zloc)]
+    (z/replace res-zloc
+               (z/node (z/of-string (expected-str actual col))))))
 
 (defn snapshot-runner
   "Rewrites ns-sym's source file in place. For every (is (= (f ...) result))
@@ -104,13 +144,14 @@
   (let [file (find-ns-file ns-sym)]
     (when-not file
       (throw (ex-info (str "Cannot find source file for namespace: " ns-sym) {})))
-    (let [result (loop [zloc (z/of-file file)]
+    (require ns-sym)
+    (let [result (loop [zloc (z/of-file file {:track-position? true})]
                    (if (z/end? zloc)
                      zloc
                      (if (and (snapshot-is-form? zloc f-sym)
                               (inside-snapshot-deftest? zloc)
                               (not (inside-uneval? zloc)))
-                       (recur (z/next (replace-result zloc f-sym)))
+                       (recur (z/next (replace-result zloc f-sym ns-sym)))
                        (recur (z/next zloc)))))]
       (spit file (z/root-string result))
       (println (str "Wrote updated snapshot tests to " file)))))

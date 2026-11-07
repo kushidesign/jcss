@@ -10,13 +10,14 @@
    [fireworks.messaging]
    [fireworks.sample]
    [jcss.data]
+   [jcss.report :as report]
    [jcss.schemas :as schemas]
    [jcss.util :as util :refer [collect
-                               keyed
                                spaces
                                more-than-one?
                                vec-of-vecs?
                                nameable?
+                               unquoted
                                when->>
                                when->]]
    [jcss.terse :as terse]
@@ -27,15 +28,10 @@
 ;; -----------------------------------------------------------------------------
 ;; STATE
 ;; -----------------------------------------------------------------------------
-;; Manually flip this to true to hide the warnings that will be printed when
-;; running `core-test/invalid-args`, which test validations that should NOT
-;; pass (and hence print warnings)
 
 (def validate? true)
 (def display-examples-for-invalid-values? true)
 (def display-emojis? false)
-
-(def suppress-warnings-during-dev-for-testing-warnings? false)
 (def config {:convert-symbols-to-css-vars true})
 (def callout-config
   {:type                :warning
@@ -242,7 +238,11 @@
              []))))
 
 
-(defn- bad-entries [k2 &form]
+(defn- bad-entries
+  "Finds the style map in `&form` that failed schema `k2`. Returns its invalid
+   entries as [k v] pairs, plus the style map with those entries removed.
+   Returns nil when there are no invalid entries."
+  [k2 &form]
   (let [bad-style-map
         (->> &form
              (m/explain (m/schema k2))
@@ -258,12 +258,10 @@
         {:keys [new-style-map bad-entries*]}
         (walk-validate (m/validator ::schemas/style-map2-entry)
                        schemas/maybe-entry-with-style-map-value-validator
-                       bad-style-map)
-
-        bad-entries
-        (humanized-invalid-entries bad-entries*)]
-    (when bad-entries
-      (keyed [bad-entries new-style-map]))))
+                       bad-style-map)]
+    (when (seq bad-entries*)
+      {:bad-entries   bad-entries*
+       :new-style-map new-style-map})))
 
 
 (def desc+examples-collector-validator
@@ -319,30 +317,35 @@
    display"
   (humanized-schema-properties-collection ::schemas/css-selector))
 
-(defn- bad-style-map-entries [k2 &form]
-  (when-let [{:keys [new-style-map bad-entries]} (bad-entries k2 &form)]
-    (let [conclusion-section-body
-          (bling [:p (str/join "\n\n" bad-entries)]
-                 [:br]
-                 (when (< 1 (count bad-entries))
-                   [:p.italic
-                    "Some of the bad entries above may be nested."])
-                 [:p.italic "All entries must satisfy one of:"]
-                 [:p map-entry-specs]
-                 [:br]
-                 [:p
-                  "The bad entries in the style map will be stripped,"
-                  [:br]
-                  "and the resulting map will be used instead:"]
+(defn- bad-style-map-entries-opts
+  "Extra explain-malli* opts that list the bad style map entries of a
+   :schema-mismatch report."
+  [entries new-style-map]
+  (let [bad-entries
+        (humanized-invalid-entries entries)
 
-                 [:p (hifi new-style-map)])
+        conclusion-section-body
+        (bling [:p (str/join "\n\n" bad-entries)]
+               [:br]
+               (when (< 1 (count bad-entries))
+                 [:p.italic
+                  "Some of the bad entries above may be nested."])
+               [:p.italic "All entries must satisfy one of:"]
+               [:p map-entry-specs]
+               [:br]
+               [:p
+                "The bad entries in the style map will be stripped,"
+                [:br]
+                "and the resulting map will be used instead:"]
 
-          omit-sections
-          [:problem-value]]
-      {:conclusion-section-label "Bad style map entries:"
-       :conclusion-section-body  conclusion-section-body
-       :omit-sections            omit-sections
-       :new-map                  new-style-map})))
+               [:p (hifi new-style-map)])
+
+        omit-sections
+        [:problem-value]]
+    {:conclusion-section-label "Bad style map entries:"
+     :conclusion-section-body  conclusion-section-body
+     :omit-sections            omit-sections
+     :new-map                  new-style-map}))
 
 
 (defn- resolve-form-meta [&form opts]
@@ -351,38 +354,49 @@
     (with-meta &form m)
     &form))
 
-(defn- explain-level-2 [k2 &form bad-value-opts]
-  (explain-malli*
-   (schemas/expand-form schemas/registry k2)
-   &form
-   (merge (meta &form) ; <- So we can get file, line, and column
-          {:registry               schemas/registry
-           :preamble-section-label "Failed schema:"
-           :preamble-section-body  (hifi (keyword (str k2)))
-           :display-schema?        false
-           :callout-opts           {}}
-          ;; Get more options based on detailed validation
-          bad-value-opts)))
+(defn- with-location
+  "Adds the file, line, and column from the metadata of `form` to `report`,
+   when present."
+  [report form]
+  (if-let [location (not-empty (select-keys (meta form) [:file :line :column]))]
+    (assoc report :jcss.report/location location)
+    report))
 
+(defn- form-fn-sym
+  "Fully qualified jcss.api symbol for the head of `form`, e.g. at-layer ->
+   jcss.api/at-layer."
+  [form]
+  (symbol "jcss.api" (name (first form))))
 
-(defn- explain-level-1 [form-meta]
-  (do
-    (explain-malli*
-     (schemas/expand-form schemas/registry ::schemas/css-args-schema-loose)
-     form-meta
-     (assoc (meta form-meta)
-            :display-schema? false
-            :preamble-section-label "Failed schema:"
-            :preamble-section-body  (hifi ::schemas/css-args-schema-loose)
-            ;; :usage-examples-label Usage examples
-            :usage-examples-body (some->> ::schemas/css-args-schema-loose
-                                          m/schema
-                                          m/deref-all
-                                          m/properties
-                                          :examples
-                                          (mapv #(hifi %))
-                                          (str/join "\n\n"))))
-    nil))
+(defn- report-schema-mismatch!
+  "Reports a call that matched a known args profile but failed its strict
+   schema `k2`. `bad` is the return value of `bad-entries`, if any."
+  [{:keys [k2 form fq-fn-sym bad outcome]}]
+  (report/report!
+   (with-location
+    (cond-> {:jcss.report/type  :schema-mismatch
+             :jcss.report/level :warning
+             :fn                (or fq-fn-sym (form-fn-sym form))
+             :form              form
+             :schema            k2
+             :outcome           outcome}
+      bad
+      (assoc :invalid       {:style-map-entries (:bad-entries bad)}
+             :new-style-map (:new-style-map bad)))
+    form)))
+
+(defn- report-unrecognized-args!
+  "Reports a call whose args did not pass the loose args parser, so there is no
+   way to tell what was intended."
+  [form fq-fn-sym]
+  (report/report!
+   (with-location
+    {:jcss.report/type  :unrecognized-args
+     :jcss.report/level :warning
+     :fn                (or fq-fn-sym (form-fn-sym form))
+     :form              form
+     :schema            ::schemas/css-args-schema-loose}
+    form)))
 
 
 
@@ -514,13 +528,21 @@
                                                      "Some of the bad entries above may be nested.")]]))})))
 
 (defn cleaned-map
+  "Strips invalid entries from `m`, sends an :invalid-args report describing
+   them to `jcss.report/report!`, and returns the cleaned map.
+
+   `id-kind` is the key under `:invalid` for an invalid `id-name`, either
+   `:selector` or `:keyframes-name`. `outcome` overrides the reported outcome,
+   which defaults to `:stripped` when anything was removed, otherwise
+   `:passed-through`."
   [{:keys [m
            id-name
+           id-kind
            form
            fq-fn-sym
            name-validator
            top-level-map-key-validator
-           invalid-name-section-opts]}]
+           outcome]}]
   (let [invalid-top-level-keys
         (some->> top-level-map-key-validator (invalid-map-keys m))
 
@@ -552,8 +574,61 @@
                     evicted)
             result))
 
-        margin-inline-start
-        (:margin-inline-start callout-config)]
+        invalid
+        (cond-> {}
+          (and name-validator
+               (not (name-validator (str id-name))))
+          (assoc id-kind [id-name])
+
+          (seq invalid-top-level-keys)
+          (assoc :top-level-keys (vec invalid-top-level-keys))
+
+          (seq @evicted-entries-from-nested-maps)
+          (assoc :style-map-entries @evicted-entries-from-nested-maps))]
+
+    (report/report!
+     (with-location
+      {:jcss.report/type  :invalid-args
+       :jcss.report/level :warning
+       :fn                fq-fn-sym
+       :form              form
+       :invalid           invalid
+       :outcome           (or outcome
+                              (if (some invalid [:top-level-keys
+                                                 :style-map-entries])
+                                :stripped
+                                :passed-through))}
+      form))
+    m))
+
+
+;; -----------------------------------------------------------------------------
+;; # Report rendering
+;; -----------------------------------------------------------------------------
+;; One `jcss.report/render` method per report type. Each method turns a report
+;; map into a printed callout. Reports only reach these methods when no
+;; `jcss.report/*reporter*` is bound.
+
+(def ^:private invalid-name-section-opts
+  {:selector       {:label                 "Invalid CSS selector:"
+                    :examples-values-label "A CSS selector must satisfy:"
+                    :humanized-examples    css-selector-specs}
+   :keyframes-name {:label                 "Invalid @keyframes name:"
+                    :examples-values-label "A @keyframes name must satisfy:"
+                    :humanized-examples    at-keyframes-name-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @keyframes name.")]])}})
+
+(defmethod report/render :invalid-args
+  [{fq-fn-sym :fn
+    :keys     [form invalid]}]
+  (let [margin-inline-start (:margin-inline-start callout-config)
+        name-k              (some #(when (contains? invalid %) %)
+                                  (keys invalid-name-section-opts))]
     (callout
      callout-config
      (bling
@@ -561,27 +636,120 @@
                       "Invalid args to " (hifi fq-fn-sym))]
       [:p (hifi form {:margin-inline-start margin-inline-start})]
 
-      (when name-validator
-        (when-not (name-validator (str id-name))
-          (invalid-values-section
-           (merge
-            invalid-name-section-opts
-            {:margin-inline-start margin-inline-start}))))
+      (when name-k
+        (invalid-values-section
+         (assoc (get invalid-name-section-opts name-k)
+                :coll                (get invalid name-k)
+                :margin-inline-start margin-inline-start)))
 
       (invalid-top-level-keys-section
-       {:coll                invalid-top-level-keys
+       {:coll                (:top-level-keys invalid)
         :margin-inline-start margin-inline-start})
 
       (invalid-style-map-entries-section
-       (merge
-        {:coll                @evicted-entries-from-nested-maps
-         :margin-inline-start margin-inline-start}))
+       {:coll                (:style-map-entries invalid)
+        :margin-inline-start margin-inline-start})
       [:br]
       [:br]
       [:p
        (str (when display-emojis? "👻 ")
-            "Invalids in the style map will be stripped.")]))
-    m))
+            "Invalids in the style map will be stripped.")]))))
+
+(defmethod report/render :schema-mismatch
+  [{:keys [schema form invalid new-style-map]
+    :as   report}]
+  (explain-malli*
+   (schemas/expand-form schemas/registry schema)
+   form
+   (merge (:jcss.report/location report)
+          {:registry               schemas/registry
+           :preamble-section-label "Failed schema:"
+           :preamble-section-body  (hifi (keyword (str schema)))
+           :display-schema?        false
+           :callout-opts           {}}
+          (some-> invalid
+                  :style-map-entries
+                  (bad-style-map-entries-opts new-style-map)))))
+
+(defmethod report/render :unrecognized-args
+  [{:keys [schema form]
+    :as   report}]
+  (explain-malli*
+   (schemas/expand-form schemas/registry schema)
+   form
+   (assoc (:jcss.report/location report)
+          :display-schema? false
+          :preamble-section-label "Failed schema:"
+          :preamble-section-body  (hifi schema)
+          ;; :usage-examples-label Usage examples
+          :usage-examples-body (some->> schema
+                                        m/schema
+                                        m/deref-all
+                                        m/properties
+                                        :examples
+                                        (mapv #(hifi %))
+                                        (str/join "\n\n")))))
+
+(defmethod report/render :invalid-at-rule-selector
+  [{fq-fn-sym :fn
+    :keys     [form invalid]}]
+  (let [margin-inline-start (:margin-inline-start callout-config)]
+    (callout
+     callout-config
+     (bling
+      [:p.italic (str (when display-emojis? "💥 ")
+                      "Invalid args to " (hifi fq-fn-sym))]
+      [:p (hifi form {:margin-inline-start margin-inline-start})]
+      (invalid-values-section
+       {:coll                  (:selector invalid)
+        :label                 "Invalid at-rule selector:"
+        :examples-values-label "An at-rule selector must satisfy:"
+        :humanized-examples    at-rule-selector-specs
+        :margin-inline-start   margin-inline-start})))))
+
+(defmethod report/render :invalid-args-shape
+  [{fq-fn-sym :fn
+    :keys     [form usage-forms]}]
+  (let [margin-inline-start (:margin-inline-start callout-config)]
+    (callout
+     callout-config
+     (bling
+      [:p.italic (str (when display-emojis? "💥 ")
+                      "Invalid args to " (hifi fq-fn-sym))]
+      [:p (hifi form {:margin-inline-start margin-inline-start})]
+      [:br]
+      [:br]
+      [:p.italic (indented-str margin-inline-start "Usage examples:")]
+      [:p (str/join "\n\n"
+                    (map #(hifi % {:margin-inline-start margin-inline-start})
+                         usage-forms))]))))
+
+(defmethod report/render :unknown-breakpoint
+  [{:keys [breakpoint known]}]
+  (callout {:type          :warning
+            :label-theme   :marquee
+            :border-weight :bold
+            :padding-top   1}
+           (bling [:p
+                   [:italic "Unknown breakpoint:"]
+                   [:br]
+                   (bling.core/with-ascii-underline
+                     (bling [:bold.red breakpoint])
+                     {:line-index            0
+                      :text-decoration-color :red})]
+                  [:italic "Must be one of:"]
+                  [:br]
+                  (hifi (into #{} known)))))
+
+(defmethod report/render :unsupported-at-rule
+  [{:keys [schema form]}]
+  (println (str "At-rule not yet supported via jcss.api/css: " schema))
+  (println form))
+
+(defmethod report/render :missing-validator
+  [{:keys [schema form]}]
+  (println (str "No CSS args validator found for profile key: " schema))
+  (println form))
 
 
 
@@ -698,26 +866,19 @@
       s)))
 
 (defn- unknown-breakpoint-warning [prop]
-  (callout {:type          :warning
-            :label-theme   :marquee
-            :border-weight :bold
-            :padding-top   1}
-           (bling [:p
-                   [:italic "Unknown breakpoint:"]
-                   [:br]
-                   (bling.core/with-ascii-underline
-                     (bling [:bold.red prop])
-                     {:line-index            0
-                      :text-decoration-color :red})]
-                  [:italic "Must be one of:"]
-                  [:br]
-                  (hifi (->> media
-                             keys
-                             (mapv #(->> %
-                                         as-str
-                                         (str "media/")
-                                         keyword))
-                             (into #{}))))))
+  (report/report!
+   {:jcss.report/type  :unknown-breakpoint
+    :jcss.report/level :warning
+    :breakpoint        prop
+    :known             (->> media
+                            keys
+                            (mapv #(->> %
+                                        as-str
+                                        (str "media/")
+                                        keyword))
+                            sort
+                            vec)
+    :outcome           :fallback}))
 
 (defn hydrated-prop2 [prop]
   (str/replace
@@ -1077,10 +1238,10 @@
           k     (some-> &form schemas/css-args-schema-loose-parser :key)]
       (if-not k
         ;; Invalid args, did not even pass a loose args parser, so we have no idea
-        ;; what the intention was. Print humanized report via
+        ;; what the intention was. Report it as :unrecognized-args, rendered via
         ;; bling.explain/explain-malli. This report should give examples of various
         ;; args profiles.
-        (explain-level-1 &form)
+        (report-unrecognized-args! &form nil)
         (let [k2        (!? 'final-validator-key
                             (or (at-rule-schema-key &form k) k))
               validator (get schemas/css-sig-validator k2)]
@@ -1088,21 +1249,25 @@
 
             ;; Warn if loose -> strict validation schemas or logic is broken.
             ;; This is more a development warning, should not ever surface to user.
-            (do (println (str "No CSS args validator found for profile key: " k))
-                (println &form))
+            (report/report! {:jcss.report/type  :missing-validator
+                             :jcss.report/level :internal
+                             :form              &form
+                             :schema            k2})
 
             ;; Validator was found, validate and clean args
             (let [valid? (validator &form)
                   {:keys [new-style-map]
-                   :as   bad-value-opts}
+                   :as   bad}
                   (when-not valid?
-                    (or (bad-style-map-entries k2 &form)
-                        ;; TODO - Add entries for other bad types if necessary
-                        ))]
+                    ;; TODO - Add entries for other bad types if necessary
+                    (bad-entries k2 &form))]
 
-              ;; If not valid, print something
+              ;; If not valid, report it
               (when-not valid?
-                (explain-level-2 k2 &form bad-value-opts))
+                (report-schema-mismatch! {:k2      k2
+                                          :form    &form
+                                          :bad     bad
+                                          :outcome :stripped}))
 
               ;; Normalize existing valid args, or new (cleaned) args into
               ;; a map based on the profile, dispatch to implementation.
@@ -1151,15 +1316,12 @@
          m    (if (or (not validate?) (m/validate ::schemas/ruleset form))
                 m
                 (cleaned-map
-                 {:m                           m
-                  :id-name                     sel
-                  :form                        form
-                  :fq-fn-sym                   'jcss.api/rule
-                  :name-validator              (m/validator ::schemas/css-selector)
-                  :invalid-name-section-opts   {:coll                  [sel]
-                                                :label                 "Invalid CSS selector:"
-                                                :examples-values-label "A CSS selector must satisfy:"
-                                                :humanized-examples    css-selector-specs}}))]
+                 {:m              m
+                  :id-name        sel
+                  :id-kind        :selector
+                  :form           form
+                  :fq-fn-sym      'jcss.api/rule
+                  :name-validator (m/validator ::schemas/css-selector)}))]
      (css-ruleset-str sel (css-block* m)))))
 
 
@@ -1244,7 +1406,7 @@
   [sel & args]
 
   ;; TODO - cannot use css-rule, go down to lower level
-  ;; (printcss (css-rule sel args &form &env))
+  ;; (print-css (css-rule sel args &form &env))
   )
 
 (defmacro ^:public at [] (meta &form))
@@ -1377,32 +1539,31 @@
         k     (some-> &form schemas/css-args-schema-loose-parser :key)]
     (if-not k
       ;; Invalid args, did not even pass a loose args parser, so we have no idea
-      ;; what the intention was. Print humanized report via
+      ;; what the intention was. Report it as :unrecognized-args, rendered via
       ;; bling.explain/explain-malli. This report should give examples of various
       ;; args profiles.
-      (explain-level-1 &form)
+      (report-unrecognized-args! &form nil)
       (let [k2        (or (at-rule-schema-key &form k) k)
             validator (get schemas/css-sig-validator k2)]
         (if-not validator
 
           ;; Warn if loose -> strict validation schemas or logic is broken.
           ;; This is more a development warning, should not ever surface to user.
-          (do (println (str "No CSS args validator found for profile key: " k))
-              (println &form))
+          (report/report! {:jcss.report/type  :missing-validator
+                           :jcss.report/level :internal
+                           :form              &form
+                           :schema            k2})
 
-          ;; Validator was found, validate and clean args
-          (let [valid? (validator &form)
-                {:keys [new-style-map]
-                 :as   bad-value-opts}
-                (when-not valid?
-                  (or (bad-style-map-entries k2 &form)
-                      ;; TODO - Add entries for other bad types if necessary
-                      ))]
-
-            bad-value-opts
-            ;; If not valid, print something
-            (when-not valid?
-              (explain-level-2 k2 &form bad-value-opts))
+          ;; Validator was found, validate and report. Bad entries are not
+          ;; stripped here yet, so the args are used as is.
+          (do
+            (when-not (validator &form)
+              (report-schema-mismatch!
+               {:k2      k2
+                :form    &form
+                ;; TODO - Add entries for other bad types if necessary
+                :bad     (bad-entries k2 &form)
+                :outcome :passed-through}))
 
             ;; Normalize existing valid args, or new (cleaned) args into
             ;; a map based on the profile, dispatch to implementation.
@@ -1620,20 +1781,13 @@
                            (cleaned-map
                             {:m                           m
                              :id-name                     s
+                             :id-kind                     :keyframes-name
                              :form                        (or form validation-form)
                              :fq-fn-sym                   (or fq-fn-sym 'jcss.api/at-keyframes)
                              :name-validator              (m/validator ::schemas/at-keyframes-name)
                              :top-level-map-key-validator schemas/keyframe-name-validator
-                             :invalid-name-section-opts   {:coll                  [s]
-                                                           :label                 "Invalid @keyframes name:"
-                                                           :examples-values-label "A @keyframes name must satisfy:"
-                                                           :humanized-examples    at-keyframes-name-specs
-                                                           :additional-notes      (bling [:p
-                                                                                          [:br]
-                                                                                          [:br]
-                                                                                          [:italic
-                                                                                           (indented-str (:margin-inline-start callout-config)
-                                                                                                         "No CSS will be returned without a valid @keyframes name.")]])}}))]
+                             :outcome                     (when-not name-valid?
+                                                            :nil-returned)}))]
      ;; @keyframes requires a valid name, so return nil if it is invalid.
      (when name-valid?
        (str "@keyframes " s " "
@@ -1905,50 +2059,36 @@
     (apply list sym (if prelude (cons prelude args) args))))
 
 (defn- invalid-at-rule-selector-report [user-form sel]
-  (let [margin-inline-start (:margin-inline-start callout-config)]
-    (callout
-     callout-config
-     (bling
-      [:p.italic (str (when display-emojis? "💥 ")
-                      "Invalid args to " (hifi 'jcss.api/css))]
-      [:p (hifi user-form {:margin-inline-start margin-inline-start})]
-      (invalid-values-section
-       {:coll                  [sel]
-        :label                 "Invalid at-rule selector:"
-        :examples-values-label "An at-rule selector must satisfy:"
-        :humanized-examples    at-rule-selector-specs
-        :margin-inline-start   margin-inline-start})))
-    nil))
+  (report/report!
+   {:jcss.report/type  :invalid-at-rule-selector
+    :jcss.report/level :warning
+    :fn                'jcss.api/css
+    :form              user-form
+    :invalid           {:selector [sel]}
+    :outcome           :nil-returned}))
 
 (defn- invalid-args-report
-  "Prints a report for a call whose args have the wrong shape, followed by
-   `usage-forms` as examples."
+  "Reports a call whose args have the wrong shape, with `usage-forms` as
+   examples."
   [user-form fq-fn-sym usage-forms]
-  (let [margin-inline-start (:margin-inline-start callout-config)]
-    (callout
-     callout-config
-     (bling
-      [:p.italic (str (when display-emojis? "💥 ")
-                      "Invalid args to " (hifi fq-fn-sym))]
-      [:p (hifi user-form {:margin-inline-start margin-inline-start})]
-      [:br]
-      [:br]
-      [:p.italic (indented-str margin-inline-start "Usage examples:")]
-      [:p (str/join "\n\n"
-                    (map #(hifi % {:margin-inline-start margin-inline-start})
-                         usage-forms))]))
-    nil))
+  (report/report!
+   {:jcss.report/type  :invalid-args-shape
+    :jcss.report/level :warning
+    :fn                fq-fn-sym
+    :form              user-form
+    :usage-forms       (vec usage-forms)
+    :outcome           :nil-returned}))
 
 (defn- invalid-args-shape-report
-  "Prints a report for a call to a supported at-rule whose args have the wrong
-   shape, with usage examples from the implementation's :examples metadata."
+  "Reports a call to a supported at-rule whose args have the wrong shape, with
+   usage examples from the implementation's :examples metadata."
   [user-form fq-fn-sym impl-var]
   (invalid-args-report user-form
                        fq-fn-sym
                        (->> impl-var
                             meta
                             :examples
-                            (mapcat :forms)
+                            (mapcat (comp unquoted :forms))
                             (map first)
                             (filter #(= 'css (first %))))))
 
@@ -1964,7 +2104,7 @@
       (not k)
       ;; Did not pass the loose args parser, so we have no idea what the
       ;; intention was. Report gives examples of various args profiles.
-      (explain-level-1 form)
+      (report-unrecognized-args! form 'jcss.api/css)
 
       :else
       (let [k2            (or (at-rule-schema-key form k) k)
@@ -1985,11 +2125,18 @@
 
           ;; Generic at-rule with an unknown or unsupported name.
           (not ((get schemas/css-sig-validator k2 (constantly true)) form))
-          (do (explain-level-2 k2 form nil) nil)
+          (report-schema-mismatch! {:k2        k2
+                                    :form      form
+                                    :fq-fn-sym 'jcss.api/css
+                                    :outcome   :nil-returned})
 
           :else
-          (do (println (str "At-rule not yet supported via jcss.api/css: " k2))
-              (println form)))))))
+          (report/report! {:jcss.report/type  :unsupported-at-rule
+                           :jcss.report/level :warning
+                           :fn                'jcss.api/css
+                           :form              form
+                           :schema            k2
+                           :outcome           :nil-returned}))))))
 
 (defn- css-block-from-map
   "Validates style map `m`, reporting and stripping invalid entries, and
