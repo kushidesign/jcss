@@ -3,9 +3,13 @@ Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojuris
 <br>
 <br>
 
-# JCSS
+<p align="left">
+  <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="128">
+</p>
 
-`JCSS` offers an idiomatic syntax for writing CSS in Clojure dialects.
+#
+
+**JCSS** offers an idiomatic syntax for writing CSS in Clojure dialects.
 
 It is a general purpose library with a focus on simplicity, flexibility, and performance.
 
@@ -45,16 +49,16 @@ Some basic call signature examples to demonstrate the syntax. All examples retur
 (css ".foo"
      {:color :red})
 
-;; No special DSL for selector, just use a string
-(css ".foo, .bar, .baz, not([data-foo=\"bat\"])"
-     {:color :purple})
-
 ;; Nesting
 (css ".foo"
      {:color   :red
       :&_p     {:color :green}
       :&:hover {:color :blue}}
              
+;; No special DSL for selector, just use a string
+(css ".foo, .bar, .baz, not([data-foo=\"bat\"])"
+     {:color :purple})
+
 
 ;; CSS vars with optional fallbacks
 (css ".foo" 
@@ -263,15 +267,30 @@ That being said, `JCSS` provides a few helpers and suggestions for incorporation
 <br>
 
 ### Usage of `stylesheet`
+`stylesheet` joins its args into one stylesheet string. Each arg is a vector
+of args to `css`, such as `[".foo" {:color :red}]`, or a string, such as the
+return value of `css-comment` or `css`. With `:out`, it also writes the
+stylesheet to that file. `:out` is not supported in ClojureScript.
 ```clojure
 (ns myns.core
   (:require
-   [jcss.api :refer [stylesheet]]))
+   [jcss.api :refer [css-comment stylesheet]]))
 
 (stylesheet
  {:out "./public/css/styles.css"}
- ".foo" {color: red}
- ".bar" {text-align: center})
+ (css-comment "Base styles")
+ [".foo" {:color :red}]
+ [".bar" {:text-align :center}])
+```
+```css
+/* Base styles */
+.foo {
+  color: red;
+}
+
+.bar {
+  text-align: center;
+}
 ```
 
 ### Usage of `defcss`

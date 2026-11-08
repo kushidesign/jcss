@@ -43,10 +43,14 @@
 
 ;; ## Tokenized string regexps -------------------------------------------------
 
+;; Non-ASCII chars and backslash escapes are valid in CSS identifiers, e.g.
+;; CodeMirror's generated `.ͼ1` class, or `.\37C 1` for the same class.
 (def css-prop-stack-re-base
   (alts-zero-or-more (str css-prop-stack-allowables
                           "\\(\\[\\'\"\\=\\~\\^\\]\\)\\,"
-                          " \\&")))
+                          " \\&"
+                          "\\\\"
+                          "\\u0080-\\uFFFF")))
 
 (def unstacked-css-property-re-base
   "(?:-[a-zA-Z]+-)?[a-zA-Z_][a-zA-Z0-9_-]*")
@@ -444,7 +448,10 @@
 
      ::css-prop-standard-potential
      [:and ::s|kw [:fn #(and (not (qualified-keyword? %))
-                             (re-find #"^-?[a-z-]+$" (name %)))]]
+                             (or (re-find #"^-?[a-z-]+$" (name %))
+                                 ;; custom properties, e.g. --c1 or --gap_2X
+                                 (re-find (re-pattern-be css-var-prop-re-base)
+                                          (name %))))]]
 
      ::css-custom-prop
      [:and ::s|kw [:fn #(str/starts-with? (name %) "--")]]

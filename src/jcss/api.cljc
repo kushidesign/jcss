@@ -32,6 +32,13 @@
 (def validate? true)
 (def display-examples-for-invalid-values? true)
 (def display-emojis? false)
+
+(def ^:dynamic *warn-on-unordered-rulesets?*
+  "When true, a map of rulesets passed to a block at-rule, such as
+   (css \"@layer base\" {...}), is reported if it is a hash map, which does not
+   keep insertion order. Off by default. Opt in with `binding`, or with
+   `alter-var-root` for the whole program."
+  false)
 (def config {:convert-symbols-to-css-vars true})
 (def callout-config
   {:type                :warning
@@ -1111,11 +1118,33 @@
          (hydrated-css-var-fallback c)
          ")")))
 
+(defn- split-outside-strings+parens
+  "Like `str/split` on the single char `c`, but leaves any `c` inside a quoted
+   string or parens alone, so \"url('data:...')\" stays in one piece."
+  [s c]
+  (if-not (re-find #"[\"'(]" s)
+    (str/split s (re-pattern (str "\\" c)))
+    (loop [chars (seq s) depth 0 q nil cur [] out []]
+      (if-let [[ch & more] chars]
+        (cond
+          q                            (recur more depth (when-not (= ch q) q) (conj cur ch) out)
+          (contains? #{\" \'} ch)      (recur more depth ch (conj cur ch) out)
+          (= ch \()                    (recur more (inc depth) q (conj cur ch) out)
+          (= ch \))                    (recur more (dec depth) q (conj cur ch) out)
+          (and (zero? depth) (= ch c)) (recur more depth q [] (conj out (apply str cur)))
+          :else                        (recur more depth q (conj cur ch) out))
+        ;; drop trailing empty strings, as str/split does
+        (->> (conj out (apply str cur))
+             reverse
+             (drop-while empty?)
+             reverse
+             vec)))))
+
 (defn hydrated-css-var [s]
   (let [css-comma-separated-coll
         (-> s
             (str/replace #"\|\|" "____*DOUBLE-BAR*____")
-            (str/split #"\|")
+            (split-outside-strings+parens \|)
             (->> (map #(str/replace % #"____\*DOUBLE-BAR\*____" "||"))))
 
         ret
@@ -1125,7 +1154,7 @@
                 (map #(if (str/starts-with? % "$")
                         (hydrated-css-var-with-fallbacks %)
                         %)
-                     (str/split s #":"))))
+                     (split-outside-strings+parens s \:))))
              (map #(str/join " " %))
              (str/join ", "))]
     ret))
@@ -1254,7 +1283,9 @@
     (-> x as-str symbol)))
 
 (defn hydrated-cssfn
-  "For hydrating values represented as nested vectors.
+  "For hydrating values represented as nested vectors. Functions whose args do
+   not follow the default comma-separated syntax are listed, with their
+   syntax, in `jcss.data/cssfn-syntax`.
 
    ```clojure
    ;; arithmetic functions like calc, clamp, min, max convert to infix
@@ -1275,10 +1306,10 @@
    ```"
   [x]
   (if (cssfn? x)
-    (let [[cssfn-sym & args :as form] x]
-      (cond
-        ;; Arithmetic ops needs to be converted to infix
-        (contains? '#{+ - * /} cssfn-sym)
+    (let [[cssfn-sym & args]        x
+          {:keys [kind channels]} (get jcss.data/cssfn-syntax cssfn-sym)]
+      (case kind
+        :infix
         (->> args
              (mapv cssfn-arg)
              (interpose cssfn-sym)
@@ -1286,15 +1317,18 @@
 
         ;; Does not need to be wrapped in "()", and always take single,
         ;; first arg, which should be a css arithmetic fn like '(+ 1 3)
-        (contains? '#{calc abs} cssfn-sym)
+        :expression
         (str cssfn-sym (first args))
 
-        ;; Take more than one expression and uses space syntax
-        (contains? '#{'rgb rgba hsl hsla hwb lab lch oklab oklch color drop-shadow}
-                   cssfn-sym)
-        (str cssfn-sym "(" (str/join " " (mapv cssfn-arg args)) ")")
+        :space
+        (let [args (mapv cssfn-arg args)
+              args (if (and channels
+                            (= (count args) (inc channels))
+                            (not-any? #{'/ 'from} args))
+                     (conj (pop args) '/ (peek args))
+                     args)]
+          (str cssfn-sym "(" (str/join " " args) ")"))
 
-        :else
         (str cssfn-sym "(" (str/join ", " (mapv cssfn-arg args)) ")"))
 
       #_(if-let [f (resolve-css-fn cssfn-sym)]
@@ -1513,15 +1547,10 @@
 
 (defn css-comment [comment]
   (when-not (-> comment str str/blank?)
-    (let [ml? (util/multi-line-str? comment)
-          lb                  (when ml? "\n")
+    (let [ml?     (util/multi-line-str? comment)
+          pad     (if ml? "\n" " ")
           comment (if ml? (util/str-ml comment) comment)]
-      (str "/* "
-           lb
-           comment
-           lb
-           (when-not ml? " ")
-           "*/\n"))))
+      (str "/*" pad comment pad "*/\n"))))
 
 (defn- css-ruleset-str [sel css-block-str]
   (str (some-> sel (str " "))
@@ -1711,19 +1740,51 @@
 
 (defmacro ^:public at [] (meta &form))
 
-(declare layer-arg)
+(declare layer-arg css)
 
-;; If we go with rule for css, should this be css ?
-(defn stylesheet [& args]
-  (str/join "\n\n" (mapv layer-arg args)))
+(defn- write-stylesheet! [path s]
+  #?(:cljs    (js/console.warn
+               (str "jcss.api/stylesheet: :out is not supported in ClojureScript, "
+                    "so " path " was not written."))
+     :default (spit path (str s "\n"))))
 
-(defn- layer-arg [x]
+(defn stylesheet
+  "Returns a serialized stylesheet, built from `args`, in order.
+
+   Each arg is a string, such as the return value of `css` or `css-comment`,
+   or a vector of args to `css`, such as [sel m]. Rulesets are separated by a
+   blank line. A comment sits directly above the arg that follows it. nil args,
+   such as a `css` call that was reported and returned nil, are skipped.
+
+   The first arg may be a map of options:
+   :out  A file path. The stylesheet is also written to this file. Not
+         supported in ClojureScript.
+
+   Example:
+   (stylesheet {:out \"public/css/main.css\"}
+               (css-comment \"Base styles\")
+               [\"body\" {:margin 0}]
+               [\".foo\" {:color :red}]
+               [\"@keyframes fade\" {:from {:opacity 0}}])"
+  [& args]
+  (let [[opts args] (if (map? (first args))
+                      [(first args) (rest args)]
+                      [nil args])
+        s           (reduce (fn [acc x]
+                              (cond (nil? acc)                    x
+                                    (str/ends-with? acc "*/\n")   (str acc x)
+                                    :else                         (str acc "\n\n" x)))
+                            nil
+                            (keep layer-arg args))]
+    (some-> opts :out (write-stylesheet! s))
+    (or s "")))
+
+(defn- layer-arg
+  "A string as is, or a vector applied to `css`, e.g. [sel m] => (css sel m)."
+  [x]
   (cond
-    (string? x)
-    x
-    (vector? x)
-    (let [[sel m] x]
-      (css-ruleset-str sel (css-block* m)))))
+    (string? x) x
+    (vector? x) (apply css x)))
 
 (defn- join+indent-strings [indent coll]
   (str/join (str "\n" indent)
@@ -2027,7 +2088,7 @@
                          (seq invalid-args)   (assoc :args invalid-args)
                          (seq rulesets)       (assoc :rulesets rulesets)
                          (seq evicted)        (assoc :style-map-entries evicted))]
-    (when (and validate? prelude-valid?)
+    (when (and validate? *warn-on-unordered-rulesets?* prelude-valid?)
       (doseq [m unordered]
         (report/report!
          (with-location

@@ -1,5 +1,43 @@
 (ns jcss.data)
 
+(def cssfn-syntax
+  "CSS functions whose args do not follow the default syntax, which is
+   comma-separated, e.g. (minmax 0 :1fr) => minmax(0, 1fr).
+
+   :kind
+     :infix       Arithmetic operator, rendered infix.
+                  (+ :2px :3px) => (2px + 3px)
+     :expression  Takes a single arithmetic expression, already in parens.
+                  (calc (+ :2px :3px)) => calc(2px + 3px)
+     :space       Space-separated args.
+                  (drop-shadow :4px :2px :3px :black) => drop-shadow(4px 2px 3px black)
+
+   :channels
+     For color functions, the number of args before an optional alpha. With
+     exactly one more arg than this, and no `/` or `from` among the args, a `/`
+     goes before the alpha.
+     (rgba 31 143 255 0.1)      => rgba(31 143 255 / 0.1)
+     (color :display-p3 1 0 0)  => color(display-p3 1 0 0)
+     (rgb :from :red :r :g :b / :50%) is left as is."
+  '{+           {:kind :infix}
+    -           {:kind :infix}
+    *           {:kind :infix}
+    /           {:kind :infix}
+    calc        {:kind :expression}
+    abs         {:kind :expression}
+    rgb         {:kind :space :channels 3}
+    rgba        {:kind :space :channels 3}
+    hsl         {:kind :space :channels 3}
+    hsla        {:kind :space :channels 3}
+    hwb         {:kind :space :channels 3}
+    lab         {:kind :space :channels 3}
+    lch         {:kind :space :channels 3}
+    oklab       {:kind :space :channels 3}
+    oklch       {:kind :space :channels 3}
+    ;; color space, then 3 channels
+    color       {:kind :space :channels 4}
+    drop-shadow {:kind :space}})
+
 (def lvfha-pseudos-order
   '{&:link    0
     &:visited 2

@@ -458,6 +458,75 @@
   (testing "invalid @keyframes name returns nil and reports"
     (is (nil? (:result (capture (css "@keyframes 12" {:from {:opacity 0}})))))))
 
+(deftest cssfn-syntax
+  (testing "color fns are space-separated, with / before a 4th alpha arg"
+    (is (= (css ".a" {:color '(rgba 31 143 255 0.1)})
+           ".a {\n  color: rgba(31 143 255 / 0.1);\n}"))
+    (is (= (css ".a" {:color '(rgb 0 0 0 :7%)})
+           ".a {\n  color: rgb(0 0 0 / 7%);\n}"))
+    (is (= (css ".a" {:color '(rgb 128 128 128)})
+           ".a {\n  color: rgb(128 128 128);\n}"))
+    (is (= (css ".a" {:color '(oklch :30% 0.3 44 0.8)})
+           ".a {\n  color: oklch(30% 0.3 44 / 0.8);\n}")))
+
+  (testing "color() takes a color space before its channels"
+    (is (= (css ".a" {:color '(color :display-p3 1 0 0)})
+           ".a {\n  color: color(display-p3 1 0 0);\n}"))
+    (is (= (css ".a" {:color '(color :display-p3 1 0 0 0.5)})
+           ".a {\n  color: color(display-p3 1 0 0 / 0.5);\n}")))
+
+  (testing "relative color syntax is left as is"
+    (is (= (css ".a" {:color '(rgb :from :red :r :g :b / :50%)})
+           ".a {\n  color: rgb(from red r g b / 50%);\n}")))
+
+  (testing "other fns are comma-separated"
+    (is (= (css ".a" {:grid-template-columns '(minmax 0 :1fr)})
+           ".a {\n  grid-template-columns: minmax(0, 1fr);\n}"))))
+
+(deftest string-values-with-colons-and-bars
+  (testing "a : or | inside quotes or parens is not a token separator"
+    (is (= (css ".a" {:background-image "url(\"data:image/svg+xml;x='http://w'\")"})
+           ".a {\n  background-image: url(\"data:image/svg+xml;x='http://w'\");\n}"))
+    (is (= (css ".a" {:content "\"a:b|c\""})
+           ".a {\n  content: \"a:b|c\";\n}")))
+
+  (testing "tokenized values still split"
+    (is (= (css ".a" {:border :1px:solid:red})
+           ".a {\n  border: 1px solid red;\n}"))))
+
+(deftest custom-property-names
+  (is (= (css ".a" {:--c1 :red :--gap_2X :4px})
+         ".a {\n  --c1: red;\n  --gap_2X: 4px;\n}")))
+
+(deftest nested-selectors-with-non-ascii-chars
+  (is (= (css "#s" {"& .ͼ1.cm-focused" {:outline-width :0px}})
+         "#s {\n  & .ͼ1.cm-focused {\n    outline-width: 0px;\n  }\n}"))
+  (is (= (css "#s" {"& .\\37C 1" {:outline-width :0px}})
+         "#s {\n  & .\\37C 1 {\n    outline-width: 0px;\n  }\n}")))
+
+(deftest stylesheet-test
+  (testing "rulesets are separated by a blank line, comments hug the next arg"
+    (is (= (stylesheet (css-comment "Base")
+                       (css "body" {:margin 0})
+                       (css ".a" {:color :red}))
+           "/* Base */\nbody {\n  margin: 0;\n}\n\n.a {\n  color: red;\n}")))
+
+  (testing "vectors are applied to css, including at-rules"
+    (is (= (stylesheet (css-comment "Base")
+                       ["body" {:margin 0}]
+                       ["@keyframes fade" {:from {:opacity 0}}]
+                       ["@import url(\"a.css\")"])
+           (str "/* Base */\nbody {\n  margin: 0;\n}\n\n"
+                "@keyframes fade {\n  from {\n    opacity: 0;\n  }\n}\n\n"
+                "@import url(\"a.css\");"))))
+
+  (testing "nil args are skipped"
+    (is (= (stylesheet (css "body" {:margin 0}) nil)
+           "body {\n  margin: 0;\n}")))
+
+  (testing "no args"
+    (is (= (stylesheet) ""))))
+
 ;; A deftest pattern for testing public fns against the quoted examples in the
 ;; :examples entry of their metadata map.
 ;;
@@ -580,9 +649,14 @@
                :invalid {:style-map-entries [[:c:p :red]]}
                :outcome :stripped}]})))
 
-  (testing "unordered-map, at-layer, hash map of rulesets"
+  (testing "at-layer, hash map of rulesets is not reported by default"
+    (let [m (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))]
+      (is (empty? (:reports (capture (at-layer "base" m)))))))
+
+  (testing "unordered-map, at-layer, hash map of rulesets, when opted in"
     (let [m        (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))
-          {:keys [reports]} (capture (at-layer "base" m))]
+          {:keys [reports]} (binding [jcss.api/*warn-on-unordered-rulesets?* true]
+                              (capture (at-layer "base" m)))]
       (is (= (mapv #(dissoc % :form) reports)
              '[{:jcss.report/type :unordered-map
                 :jcss.report/level :warning
@@ -590,9 +664,10 @@
                 :count 20
                 :outcome :passed-through}]))))
 
-  (testing "at-layer, array-map of rulesets is not reported"
+  (testing "at-layer, array-map of rulesets is not reported, when opted in"
     (let [m (apply array-map (mapcat (fn [i] [(str ".r" i) {:c :red}]) (range 20)))]
-      (is (empty? (:reports (capture (at-layer "base" m)))))))
+      (is (empty? (:reports (binding [jcss.api/*warn-on-unordered-rulesets?* true]
+                              (capture (at-layer "base" m))))))))
 
   (testing "at-layer, vector arg is still accepted"
     (is (= (at-layer "base" [".a" {:c :red}])
@@ -693,7 +768,8 @@
                 (at-layer "base" 42)
                 (at-layer "1base" 42 (css ".foo" {:c:p :red}))
                 (at-layer "base" {"{}" {:c :red}})
-                (at-layer "base" (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20)))
+                (binding [jcss.api/*warn-on-unordered-rulesets?* true]
+                  (at-layer "base" (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))))
                 (at-layer :base)
                 (css "@layer 1base" 42)))]
       (is (report/valid-report? r)

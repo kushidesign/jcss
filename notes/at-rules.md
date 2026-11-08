@@ -37,11 +37,13 @@ decisions, and known gaps.
 - The top-level keys of a ruleset map are selectors, so they are not
   reordered the way properties are. Rules are serialized in map order, then
   arg order. Each style map is still ordered as usual.
-- A ruleset map that is a hash map gets an `:unordered-map` warning, since
-  its order is not kept. Literal maps are array maps up to 8 entries on
-  Clojure 1.12.0, so this only comes up for larger maps. The check is on the
-  map's type, not a count, so it stays right if Clojure raises that limit.
-  An `array-map` is never reported.
+- The `:unordered-map` warning is opt-in, off by default. Bind
+  `jcss.api/*warn-on-unordered-rulesets?*` to true to get it. It fires when a
+  ruleset map passed to a block at-rule is a hash map, since a hash map does
+  not keep insertion order. Only those top-level ruleset maps are checked,
+  never style maps. The check is on the map's type, not a count, so it
+  follows whatever limit the running Clojure uses for array maps. An
+  `array-map` is never reported.
 - A bad ruleset in a map, such as a bad selector key or a value that is not a
   map, is reported under `:rulesets` and stripped.
 - Block at-rules share `block-at-rule*` in `jcss.api`. Each one supplies a
