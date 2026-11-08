@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -476,6 +476,7 @@
    'at-counter-style at-counter-style
    'at-page      at-page
    'at-property  at-property
+   'at-position-try at-position-try
    'css          css})
 
 (defn- eval-example-form
@@ -522,6 +523,7 @@
 ;; bb reports at-counter-style
 ;; bb reports at-page
 ;; bb reports at-property
+;; bb reports at-position-try
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1471,6 +1473,74 @@
                 (at-property "--x" {:c:p :red})
                 (at-property "--x" 42)
                 (css "@property" {:syntax "<color>"})))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-position-try-test
+  (check-examples #'at-position-try)
+
+  (testing "invalid-args, at-position-try, name has no leading dashes"
+    (is (= (capture (at-position-try "custom-bottom" {:top "anchor(bottom)"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-position-try
+               :form (at-position-try "custom-bottom" {:top "anchor(bottom)"})
+               :invalid {:position-try-name ["custom-bottom"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-position-try, name is a keyword"
+    (is (= (capture (at-position-try :--custom-bottom {:top "anchor(bottom)"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-position-try
+               :form (at-position-try :--custom-bottom {:top "anchor(bottom)"})
+               :invalid {:position-try-name [:--custom-bottom]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-position-try, bad descriptor"
+    (is (= (capture (at-position-try "--x" {:top "anchor(bottom)" :c:p :red}))
+           '{:result "@position-try --x {\n  top: anchor(bottom);\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-position-try
+               :form (at-position-try "--x" {:top "anchor(bottom)" :c:p :red})
+               :invalid {:descriptors [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-position-try, arg is not a map"
+    (is (= (capture (at-position-try "--x" 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-position-try
+               :form (at-position-try "--x" 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-position-try, dispatch from css, no name"
+    (is (= (capture (css "@position-try" {:top "anchor(bottom)"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@position-try" {:top "anchor(bottom)"})
+               :invalid {:position-try-name [nil]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-position-try, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-position-try "custom-bottom" {:top "anchor(bottom)"})
+                (at-position-try "--x" {:c:p :red})
+                (at-position-try "--x" 42)
+                (css "@position-try" {:top "anchor(bottom)"})))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

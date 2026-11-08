@@ -663,6 +663,14 @@
            :examples ["--my-color" "--gap-size"]}
       custom-property-name?]
 
+     ::position-try-name
+     [:fn {:desc     (str "A string with a dashed identifier, which starts"
+                          " with two dashes."
+                          "\n"
+                          "- Satisfies: " (re-pattern-be css-var-prop-re-base))
+           :examples ["--custom-bottom" "--above-anchor"]}
+      custom-property-name?]
+
      ::counter-style-name
      [:fn {:desc     (str "A string with a valid CSS identifier name."
                           "\n"

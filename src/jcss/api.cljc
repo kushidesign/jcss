@@ -352,6 +352,11 @@
    for display"
   (humanized-schema-properties-collection ::schemas/custom-property-name))
 
+(def position-try-name-specs
+  "All the relevant subforms within the position-try-name schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/position-try-name))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -742,6 +747,15 @@
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
                                                                   "No CSS will be returned without a valid @property name.")]])}
+   :position-try-name {:label                 "Invalid @position-try name:"
+                       :examples-values-label "A @position-try name must satisfy:"
+                       :humanized-examples    position-try-name-specs
+                       :additional-notes      (bling [:p
+                                                      [:br]
+                                                      [:br]
+                                                      [:italic
+                                                       (indented-str (:margin-inline-start callout-config)
+                                                                     "No CSS will be returned without a valid @position-try name.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -2455,14 +2469,35 @@
   (at-property* s [m] nil))
 
 
+(def ^:private position-try-name-validator
+  (m/validator ::schemas/position-try-name))
+
+(def ^:private at-position-try-config
+  {:sym            'at-position-try
+   :prelude-kind   :position-try-name
+   :prelude-valid? position-try-name-validator})
+
+(defn- at-position-try*
+  "Implementation of `at-position-try`. See `descriptor-at-rule*`."
+  [prelude args opts]
+  (descriptor-at-rule* at-position-try-config prelude args opts))
+
 (defn ^:public at-position-try
+  "Returns a serialized @position-try at-rule.
+
+   [s m]
+   `s` is a dashed identifier, such as \"--custom-bottom\". `m` is a map of
+   position descriptors, such as `:top`, `:position-area`, and `:margin`.
+   Invalid descriptors are reported and stripped.
+
+   Returns nil, and reports, if the name is invalid or `m` is not a map."
   {:examples [{:desc  "Position fallback below the anchor"
                :forms '[[(at-position-try "--custom-bottom"
                                           {:top          "anchor(bottom)"
                                            :justify-self "anchor-center"})
                          "@position-try --custom-bottom {
-                           top: anchor(bottom);
                            justify-self: anchor-center;
+                           top: anchor(bottom);
                          }"]]}
               {:desc  "Position fallback to the left of the anchor"
                :forms '[[(at-position-try "--custom-left"
@@ -2470,12 +2505,20 @@
                                            :width         "100px"
                                            :margin-right  "10px"})
                          "@position-try --custom-left {
+                           margin-right: 10px;
                            position-area: left;
                            width: 100px;
-                           margin-right: 10px;
+                         }"]]}
+              {:desc  "Position fallback below the anchor, dispatch from jcss.api/css"
+               :forms '[[(css "@position-try --custom-bottom"
+                              {:top          "anchor(bottom)"
+                               :justify-self "anchor-center"})
+                         "@position-try --custom-bottom {
+                           justify-self: anchor-center;
+                           top: anchor(bottom);
                          }"]]}]}
   [s m]
-  (str "@position-try " s " " (ruleset* nil m nil)))
+  (at-position-try* s [m] nil))
 
 
 (defn ^:public at-view-transition
@@ -2707,6 +2750,10 @@
                   :arity   1
                   :impl    at-property*
                   :var     #'at-property}
+   'at-position-try {:schemas :any
+                     :arity   1
+                     :impl    at-position-try*
+                     :var     #'at-position-try}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args

@@ -19,7 +19,7 @@ decisions, and known gaps.
 | `at-counter-style`       | yes                 | yes            | `at-counter-style-test` |
 | `at-page`                | yes                 | yes            | `at-page-test`        |
 | `at-property`            | yes                 | yes            | `at-property-test`    |
-| `at-position-try`        | no                  | no             | none                  |
+| `at-position-try`        | yes                 | yes            | `at-position-try-test` |
 | `at-view-transition`     | no                  | no             | none                  |
 | `at-import`              | no                  | no             | none                  |
 | `at-namespace`           | no                  | no             | none                  |
@@ -50,7 +50,7 @@ decisions, and known gaps.
 - A block at-rule with no rules returns an empty block, e.g.
   `(at-media "print")` returns `@media print {\n}`. Not reported.
 - Descriptor at-rules (`at-font-face`, `at-counter-style`, `at-page`,
-  `at-property` so far) share `descriptor-at-rule*`. They take an optional prelude and a single map
+  `at-property`, `at-position-try` so far) share `descriptor-at-rule*`. They take an optional prelude and a single map
   of descriptors. Each descriptor must be a plain property and value, no
   nesting. Invalid descriptors are stripped and reported under
   `:descriptors`. Args that are not a single map return nil.
@@ -66,6 +66,8 @@ decisions, and known gaps.
 - A `@property` name must be a custom property name, e.g. `"--my-color"`. A
   `:syntax` string is wrapped in double quotes, and a boolean such as
   `:inherits false` becomes `"false"`.
+- A `@position-try` name must be a dashed identifier, e.g.
+  `"--custom-bottom"`. Same check as a `@property` name.
 - `at-counter-style` uses string values as is, unlike `at-font-face`, which
   adds double quotes. Users quote `symbols` and `suffix` themselves.
 - `at-rule-impls` entries with `:schemas :any` can set `:arity`. Through
@@ -103,8 +105,6 @@ decisions, and known gaps.
   element) is not supported by `at-scope`.
 - `at-charset` returns its arg unchanged, and its example calls `charset`.
 - `at-font-feature-values` calls `ruleset*` with the map in the opts position.
-- The descriptor at-rules not done yet (`at-position-try`,
-  `at-view-transition`) call `(ruleset* nil m nil)`. Every call, even a valid
-  one, reports a bogus `jcss.api/rule` warning about an empty selector, and
-  the output has a double space, e.g. `@page  {`. Their names are not
-  checked.
+- `at-view-transition` still calls `(ruleset* nil m nil)`. Every call, even a
+  valid one, reports a bogus `jcss.api/rule` warning about an empty selector,
+  and the output has a double space, e.g. `@view-transition  {`.
