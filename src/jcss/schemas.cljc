@@ -171,6 +171,51 @@
         (when-> (subs s 3 end) 
                 jcss.data/at-rules)))))
 
+(defn- balanced-parens? [s]
+  (loop [[c & more] s
+         depth      0]
+    (cond
+      (neg? depth) false
+      (nil? c)     (zero? depth)
+      (= c \()     (recur more (inc depth))
+      (= c \))     (recur more (dec depth))
+      :else        (recur more depth))))
+
+(defn loose-prelude?
+  "Loose check for an at-rule prelude, e.g. a media query or a container
+   query. Does not parse the prelude, only catches common mistakes: blank, a
+   leading @, a {, or unbalanced parentheses."
+  [s]
+  (and (string? s)
+       (not (str/blank? s))
+       (not (str/starts-with? (str/trim s) "@"))
+       (not (str/includes? s "{"))
+       (balanced-parens? s)))
+
+(defn media-query?
+  "Loose check for a media query list, e.g. \"screen and (min-width: 768px)\"."
+  [s]
+  (loose-prelude? s))
+
+(defn supports-condition?
+  "Loose check for a @supports condition, e.g. \"not (display: grid)\".
+   Every supports condition has at least one set of parentheses."
+  [s]
+  (and (loose-prelude? s)
+       (str/includes? s "(")))
+
+(defn scope-prelude?
+  "Loose check for a @scope prelude, e.g. \"(.card) to (.content)\". Starts
+   with a scope root in parentheses, or with `to` and a scope limit."
+  [s]
+  (and (loose-prelude? s)
+       (boolean (re-find #"^\s*(\(|to\s*\()" s))))
+
+(defn container-query?
+  "Loose check for a @container prelude, e.g. \"sidebar (width > 400px)\"."
+  [s]
+  (loose-prelude? s))
+
 (defn valid-css-selector? [x] (re-find css-selector-re (name x)))
 
 (def registry
@@ -523,16 +568,68 @@
 
      ::maybe-block-at-rule
      [:cat
-      [:enum 'at-layer 'at-media 'at-container 'at-scope]
+      [:enum 'at-layer 'at-media 'at-supports 'at-container 'at-scope]
       :string
       [:+ any?]]
+
+     ::media-query
+     [:fn {:desc     (str "A string with a media query list, without the"
+                          " leading @media."
+                          "\n"
+                          "- Not blank"
+                          "\n"
+                          "- Parentheses must be balanced")
+           :examples ["print"
+                      "(min-width: 768px)"
+                      "screen and (max-width: 600px)"
+                      "(prefers-color-scheme: dark)"]}
+      media-query?]
+
+     ::supports-condition
+     [:fn {:desc     (str "A string with a @supports condition, without the"
+                          " leading @supports."
+                          "\n"
+                          "- Not blank"
+                          "\n"
+                          "- Contains at least one set of parentheses"
+                          "\n"
+                          "- Parentheses must be balanced")
+           :examples ["(display: flex)"
+                      "not (display: grid)"
+                      "(display: grid) and (gap: 1rem)"
+                      "selector(:has(a))"]}
+      supports-condition?]
+
+     ::scope-prelude
+     [:fn {:desc     (str "A string with a scope root, and an optional scope"
+                          " limit, without the leading @scope."
+                          "\n"
+                          "- Starts with ( or with to ("
+                          "\n"
+                          "- Parentheses must be balanced")
+           :examples ["(.card)"
+                      "(.article-body) to (figure)"
+                      "to (.content)"]}
+      scope-prelude?]
+
+     ::container-query
+     [:fn {:desc     (str "A string with an optional container name and a"
+                          " container query, without the leading @container."
+                          "\n"
+                          "- Not blank"
+                          "\n"
+                          "- Parentheses must be balanced")
+           :examples ["(width > 400px)"
+                      "sidebar (min-width: 30rem)"
+                      "card style(--responsive: true)"]}
+      container-query?]
 
      ;; An arg to a block at-rule fn such as `at-layer`, after the prelude.
      ::block-at-rule-arg
      [:or
       [:fn {:desc     "A string of CSS, such as the return value of `css` or another at-rule fn"
             :examples ['(css ".foo" {:color :red})
-                       '(at-media "print" ["body" {:font-size :10pt}])]}
+                       '(at-media "print" (css "body" {:font-size :10pt}))]}
        string?]
       ;; Still accepted, but not shown in warnings, so warnings only suggest
       ;; calls to `css`.
@@ -540,7 +637,7 @@
 
      ::block-at-rule
      [:cat
-      [:enum 'at-layer 'at-media 'at-container 'at-scope]
+      [:enum 'at-layer 'at-media 'at-supports 'at-container 'at-scope]
       ::css-indentifier-name
       [:* [:or
            string?

@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -467,6 +467,10 @@
 (def ^:private fns-by-sym
   {'at-keyframes at-keyframes
    'at-layer     at-layer
+   'at-media     at-media
+   'at-supports  at-supports
+   'at-container at-container
+   'at-scope     at-scope
    'css          css})
 
 (defn- eval-example-form
@@ -504,6 +508,10 @@
 ;; `capture`, so their reports are collected instead of printed. To see the
 ;; printed warnings for those cases:
 ;; bb reports at-layer
+;; bb reports at-media
+;; bb reports at-supports
+;; bb reports at-container
+;; bb reports at-scope
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -620,6 +628,424 @@
                 (at-layer "1base" 42 (css ".foo" {:c:p :red}))
                 (at-layer :base)
                 (css "@layer 1base" 42)))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-media-test
+  (check-examples #'at-media)
+
+  (testing "at-media, with no rules"
+    (is (= (at-media "print")
+           "@media print {\n}")))
+
+  (testing "at-media, nested in at-layer"
+    (is (= (at-layer "base" (at-media "print" (css ".a" {:c :red})))
+           "@layer base {\n  @media print {\n    .a {\n      color: red;\n    }\n  }\n}")))
+
+  (testing "invalid-args, at-media, query is blank"
+    (is (= (capture (at-media "" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-media
+               :form (at-media "" ".a {\n  color: red;\n}")
+               :invalid {:media-query [""]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-media, query starts with @media"
+    (is (= (capture (at-media "@media print" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-media
+               :form (at-media "@media print" ".a {\n  color: red;\n}")
+               :invalid {:media-query ["@media print"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-media, query has unbalanced parens"
+    (is (= (capture (at-media "(min-width: 768px" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-media
+               :form (at-media "(min-width: 768px" ".a {\n  color: red;\n}")
+               :invalid {:media-query ["(min-width: 768px"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-media, query is a keyword"
+    (is (= (capture (at-media :print (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-media
+               :form (at-media :print ".a {\n  color: red;\n}")
+               :invalid {:media-query [:print]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-media, arg is a number"
+    (is (= (capture (at-media "print" 42))
+           '{:result "@media print {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-media
+               :form (at-media "print" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-media, arg is a map"
+    (is (= (capture (at-media "print" {:color :red} (css ".a" {:c :red})))
+           '{:result "@media print {\n  .a {\n    color: red;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-media
+               :form (at-media "print" {:color :red} ".a {\n  color: red;\n}")
+               :invalid {:args [{:color :red}]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-media, dispatch from css, arg is a number"
+    (is (= (capture (css "@media print" 42))
+           '{:result "@media print {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@media print" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-media, dispatch from css, unbalanced parens"
+    (is (= (capture (css "@media (min-width: 768px" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@media (min-width: 768px" ".a {\n  color: red;\n}")
+               :invalid {:media-query ["(min-width: 768px"]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-media, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-media "print" (css ".foo" {:c:p :red}))
+                (at-media "print" 42)
+                (at-media "@media print" 42)
+                (at-media :print)
+                (css "@media (min-width: 768px" 42)))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-supports-test
+  (check-examples #'at-supports)
+
+  (testing "at-supports, nested in at-layer"
+    (is (= (at-layer "base" (at-supports "(display: grid)" (css ".a" {:display :grid})))
+           "@layer base {\n  @supports (display: grid) {\n    .a {\n      display: grid;\n    }\n  }\n}")))
+
+  (testing "invalid-args, at-supports, condition is blank"
+    (is (= (capture (at-supports "" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports "" ".a {\n  color: red;\n}")
+               :invalid {:supports-condition [""]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-supports, condition starts with @supports"
+    (is (= (capture (at-supports "@supports (display: flex)" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports "@supports (display: flex)" ".a {\n  color: red;\n}")
+               :invalid {:supports-condition ["@supports (display: flex)"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-supports, condition has no parens"
+    (is (= (capture (at-supports "display: flex" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports "display: flex" ".a {\n  color: red;\n}")
+               :invalid {:supports-condition ["display: flex"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-supports, condition has unbalanced parens"
+    (is (= (capture (at-supports "(display: flex" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports "(display: flex" ".a {\n  color: red;\n}")
+               :invalid {:supports-condition ["(display: flex"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-supports, condition is a keyword"
+    (is (= (capture (at-supports :flex (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports :flex ".a {\n  color: red;\n}")
+               :invalid {:supports-condition [:flex]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-supports, arg is a number"
+    (is (= (capture (at-supports "(display: flex)" 42))
+           '{:result "@supports (display: flex) {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports "(display: flex)" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-supports, arg is a map"
+    (is (= (capture (at-supports "(display: flex)" {:color :red} (css ".a" {:c :red})))
+           '{:result "@supports (display: flex) {\n  .a {\n    color: red;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-supports
+               :form (at-supports "(display: flex)" {:color :red} ".a {\n  color: red;\n}")
+               :invalid {:args [{:color :red}]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-supports, dispatch from css, arg is a number"
+    (is (= (capture (css "@supports (display: flex)" 42))
+           '{:result "@supports (display: flex) {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@supports (display: flex)" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "at-supports, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-supports "(display: flex)" (css ".foo" {:c:p :red}))
+                (at-supports "(display: flex)" 42)
+                (at-supports :flex 42)
+                (css "@supports (display: flex)" 42)))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-container-test
+  (check-examples #'at-container)
+
+  (testing "at-container, nested in at-layer"
+    (is (= (at-layer "base" (at-container "(width > 400px)" (css "h2" {:font-size :1.5em})))
+           "@layer base {\n  @container (width > 400px) {\n    h2 {\n      font-size: 1.5em;\n    }\n  }\n}")))
+
+  (testing "invalid-args, at-container, query is blank"
+    (is (= (capture (at-container "" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-container
+               :form (at-container "" ".a {\n  color: red;\n}")
+               :invalid {:container-query [""]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-container, query starts with @container"
+    (is (= (capture (at-container "@container (width > 400px)" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-container
+               :form (at-container "@container (width > 400px)" ".a {\n  color: red;\n}")
+               :invalid {:container-query ["@container (width > 400px)"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-container, query has unbalanced parens"
+    (is (= (capture (at-container "(width > 400px" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-container
+               :form (at-container "(width > 400px" ".a {\n  color: red;\n}")
+               :invalid {:container-query ["(width > 400px"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-container, query is a keyword"
+    (is (= (capture (at-container :sidebar (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-container
+               :form (at-container :sidebar ".a {\n  color: red;\n}")
+               :invalid {:container-query [:sidebar]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-container, arg is a number"
+    (is (= (capture (at-container "(width > 400px)" 42))
+           '{:result "@container (width > 400px) {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-container
+               :form (at-container "(width > 400px)" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-container, arg is a map"
+    (is (= (capture (at-container "(width > 400px)" {:color :red} (css ".a" {:c :red})))
+           '{:result "@container (width > 400px) {\n  .a {\n    color: red;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-container
+               :form (at-container "(width > 400px)" {:color :red} ".a {\n  color: red;\n}")
+               :invalid {:args [{:color :red}]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-container, dispatch from css, arg is a number"
+    (is (= (capture (css "@container (width > 400px)" 42))
+           '{:result "@container (width > 400px) {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@container (width > 400px)" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "at-container, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-container "(width > 400px)" (css ".foo" {:c:p :red}))
+                (at-container "(width > 400px)" 42)
+                (at-container :sidebar 42)
+                (css "@container (width > 400px)" 42)))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-scope-test
+  (check-examples #'at-scope)
+
+  (testing "at-scope, with only a scope limit"
+    (is (= (at-scope "to (.content)" (css "img" {:border :none}))
+           "@scope to (.content) {\n  img {\n    border: none;\n  }\n}")))
+
+  (testing "at-scope, nested in at-layer"
+    (is (= (at-layer "base" (at-scope "(.card)" (css "img" {:border :none})))
+           "@layer base {\n  @scope (.card) {\n    img {\n      border: none;\n    }\n  }\n}")))
+
+  (testing "invalid-args, at-scope, prelude is blank"
+    (is (= (capture (at-scope "" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope "" ".a {\n  color: red;\n}")
+               :invalid {:scope-prelude [""]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-scope, prelude starts with @scope"
+    (is (= (capture (at-scope "@scope (.card)" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope "@scope (.card)" ".a {\n  color: red;\n}")
+               :invalid {:scope-prelude ["@scope (.card)"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-scope, prelude has no parens"
+    (is (= (capture (at-scope ".card" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope ".card" ".a {\n  color: red;\n}")
+               :invalid {:scope-prelude [".card"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-scope, prelude has unbalanced parens"
+    (is (= (capture (at-scope "(.card" (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope "(.card" ".a {\n  color: red;\n}")
+               :invalid {:scope-prelude ["(.card"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-scope, prelude is a keyword"
+    (is (= (capture (at-scope :.card (css ".a" {:c :red})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope :.card ".a {\n  color: red;\n}")
+               :invalid {:scope-prelude [:.card]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-scope, arg is a number"
+    (is (= (capture (at-scope "(.card)" 42))
+           '{:result "@scope (.card) {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope "(.card)" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-scope, arg is a map"
+    (is (= (capture (at-scope "(.card)" {:color :red} (css ".a" {:c :red})))
+           '{:result "@scope (.card) {\n  .a {\n    color: red;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-scope
+               :form (at-scope "(.card)" {:color :red} ".a {\n  color: red;\n}")
+               :invalid {:args [{:color :red}]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-scope, dispatch from css, arg is a number"
+    (is (= (capture (css "@scope (.card)" 42))
+           '{:result "@scope (.card) {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@scope (.card)" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "at-scope, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-scope "(.card)" (css ".foo" {:c:p :red}))
+                (at-scope "(.card)" 42)
+                (at-scope ".card" 42)
+                (css "@scope (.card)" 42)))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

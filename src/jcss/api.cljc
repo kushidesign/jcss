@@ -312,6 +312,26 @@
    display"
   (humanized-schema-properties-collection ::schemas/at-layer-name))
 
+(def media-query-specs
+  "All the relevant subforms within the media-query schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/media-query))
+
+(def supports-condition-specs
+  "All the relevant subforms within the supports-condition schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/supports-condition))
+
+(def container-query-specs
+  "All the relevant subforms within the container-query schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/container-query))
+
+(def scope-prelude-specs
+  "All the relevant subforms within the scope-prelude schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/scope-prelude))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -632,6 +652,42 @@
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
                                                                   "No CSS will be returned without a valid @keyframes name.")]])}
+   :media-query    {:label                 "Invalid @media query:"
+                    :examples-values-label "A @media query must satisfy:"
+                    :humanized-examples    media-query-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @media query.")]])}
+   :supports-condition {:label                 "Invalid @supports condition:"
+                        :examples-values-label "A @supports condition must satisfy:"
+                        :humanized-examples    supports-condition-specs
+                        :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @supports condition.")]])}
+   :container-query {:label                 "Invalid @container query:"
+                     :examples-values-label "A @container query must satisfy:"
+                     :humanized-examples    container-query-specs
+                     :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @container query.")]])}
+   :scope-prelude  {:label                 "Invalid @scope prelude:"
+                    :examples-values-label "A @scope prelude must satisfy:"
+                    :humanized-examples    scope-prelude-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @scope prelude.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -672,7 +728,7 @@
       (invalid-values-section
        {:coll                  (:args invalid)
         :label                 "Invalid args:"
-        :examples-values-label "Each arg after the name must satisfy one of:"
+        :examples-values-label "Each arg after the first must satisfy one of:"
         :humanized-examples    block-at-rule-arg-specs
         :margin-inline-start   margin-inline-start})
 
@@ -1560,60 +1616,6 @@
 ;; Conditional block at-rules (nestable, wrap other rules)
 ;; -----------------------------------------------------------------------------
 
-(defn- block-at-rule
-  {:malli/schema [:cat
-                  [:enum 'at-layer 'at-media 'at-container 'at-scope]
-                  ::css-indentifier-name
-                  [:* [:or
-                       :string
-                       ::schemas/style-map2-entry]]]}
-  [at-rule-id at-rule-id-name args]
-  (let [&form (apply list
-                     (get jcss.data/at-rules-syms-by-id at-rule-id)
-                     at-rule-id-name
-                     args)
-        &form (resolve-form-meta &form nil)
-        k     (some-> &form schemas/css-args-schema-loose-parser :key)]
-    (if-not k
-      ;; Invalid args, did not even pass a loose args parser, so we have no idea
-      ;; what the intention was. Report it as :unrecognized-args, rendered via
-      ;; bling.explain/explain-malli. This report should give examples of various
-      ;; args profiles.
-      (report-unrecognized-args! &form nil)
-      (let [k2        (or (at-rule-schema-key &form k) k)
-            validator (get schemas/css-sig-validator k2)]
-        (if-not validator
-
-          ;; Warn if loose -> strict validation schemas or logic is broken.
-          ;; This is more a development warning, should not ever surface to user.
-          (report/report! {:jcss.report/type  :missing-validator
-                           :jcss.report/level :internal
-                           :form              &form
-                           :schema            k2})
-
-          ;; Validator was found, validate and report. Bad entries are not
-          ;; stripped here yet, so the args are used as is.
-          (do
-            (when-not (validator &form)
-              (report-schema-mismatch!
-               {:k2      k2
-                :form    &form
-                ;; TODO - Add entries for other bad types if necessary
-                :bad     (bad-entries k2 &form)
-                :outcome :passed-through}))
-
-            ;; Normalize existing valid args, or new (cleaned) args into
-            ;; a map based on the profile, dispatch to implementation.
-            (str at-rule-id
-                 " "
-                 at-rule-id-name
-                 " {\n  "
-                 (->> args
-                      (mapv layer-arg)
-                      (join+indent-strings "  "))
-                 "\n}")))))))
-
-
 (def ^:private at-layer-name-validator
   (m/validator ::schemas/at-layer-name))
 
@@ -1664,40 +1666,70 @@
               "\n}")
          " {\n}")))
 
-(defn- at-layer*
-  "Implementation of `at-layer`. See `at-keyframes` for `opts`."
-  [s args {:keys [form fq-fn-sym]}]
-  (let [form        (or form (apply list 'at-layer s args))
-        names       (when (string? s)
-                      (map str/trim (str/split s #",")))
-        statement?  (empty? args)
-        name-valid? (and (seq names)
-                         (or statement? (= 1 (count names)))
-                         (every? at-layer-name-validator names))
+(defn- block-at-rule*
+  "Shared implementation of the block at-rule fns, such as `at-layer` and
+   `at-media`. See `at-keyframes` for `opts`.
+
+   `s` is the prelude, e.g. a layer name or a media query. Invalid args and
+   invalid style map entries are reported and stripped. An invalid prelude is
+   reported and nil is returned.
+
+   Config:
+   - `:sym`            The public fn symbol, e.g. 'at-layer.
+   - `:prelude-kind`   The key under `:invalid` for an invalid prelude.
+   - `:prelude-valid?` Fn of the prelude and `statement?`.
+   - `:statement-str`  Optional fn of the prelude. When present, a call with no
+                       args returns this statement, e.g. \"@layer a, b;\"."
+  [{:keys [sym prelude-kind prelude-valid? statement-str]}
+   s
+   args
+   {:keys [form fq-fn-sym]}]
+  (let [form           (or form (apply list sym s args))
+        statement?     (and statement-str (empty? args))
+        prelude-valid? (boolean (prelude-valid? s statement?))
 
         {:keys [invalid-args evicted]
          valid-args :args}
         (cleaned-block-at-rule-args args)
 
-        invalid     (cond-> {}
-                      (not name-valid?) (assoc :layer-name [s])
-                      (seq invalid-args) (assoc :args invalid-args)
-                      (seq evicted)      (assoc :style-map-entries evicted))]
+        invalid        (cond-> {}
+                         (not prelude-valid?) (assoc prelude-kind [s])
+                         (seq invalid-args)   (assoc :args invalid-args)
+                         (seq evicted)        (assoc :style-map-entries evicted))]
     (when (and validate? (seq invalid))
       (report/report!
        (with-location
         {:jcss.report/type  :invalid-args
          :jcss.report/level :warning
-         :fn                (or fq-fn-sym 'jcss.api/at-layer)
+         :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
          :form              form
          :invalid           invalid
-         :outcome           (if name-valid? :stripped :nil-returned)}
+         :outcome           (if prelude-valid? :stripped :nil-returned)}
         form)))
-    ;; @layer requires a valid name, so return nil if it is invalid.
-    (when name-valid?
+    (when prelude-valid?
       (if statement?
-        (str "@layer " (str/join ", " names) ";")
-        (block-at-rule-str "@layer" s valid-args)))))
+        (statement-str s)
+        (block-at-rule-str (str "@" (subs (name sym) 3)) s valid-args)))))
+
+(defn- at-layer-names [s]
+  (when (string? s)
+    (map str/trim (str/split s #","))))
+
+(def ^:private at-layer-config
+  {:sym            'at-layer
+   :prelude-kind   :layer-name
+   :prelude-valid? (fn [s statement?]
+                     (let [names (at-layer-names s)]
+                       (and (seq names)
+                            (or statement? (= 1 (count names)))
+                            (every? at-layer-name-validator names))))
+   :statement-str  (fn [s]
+                     (str "@layer " (str/join ", " (at-layer-names s)) ";"))})
+
+(defn- at-layer*
+  "Implementation of `at-layer`. See `at-keyframes` for `opts`."
+  [s args opts]
+  (block-at-rule* at-layer-config s args opts))
 
 (defn ^:public at-layer
   "Returns a serialized @layer at-rule.
@@ -1753,10 +1785,31 @@
   [s & args]
   (at-layer* s args nil))
 
+(def ^:private media-query-validator
+  (m/validator ::schemas/media-query))
+
+(def ^:private at-media-config
+  {:sym            'at-media
+   :prelude-kind   :media-query
+   :prelude-valid? (fn [s _] (media-query-validator s))})
+
+(defn- at-media*
+  "Implementation of `at-media`. See `at-keyframes` for `opts`."
+  [s args opts]
+  (block-at-rule* at-media-config s args opts))
+
 (defn ^:public at-media
+  "Returns a serialized @media at-rule.
+
+   [s & args]
+   `s` is a media query, such as \"print\" or \"(min-width: 768px)\". Each arg
+   is a string of CSS, usually a call to `css`. Invalid args are reported and
+   stripped.
+
+   Returns nil, and reports, if the media query is invalid."
   {:examples [{:desc  "With a min-width media query"
                :forms '[[(at-media "(min-width: 768px)"
-                                   [".container" {:max-width "720px"}])
+                                   (css ".container" {:max-width "720px"}))
                          "@media (min-width: 768px) {
                            .container {
                              max-width: 720px;
@@ -1764,7 +1817,7 @@
                          }"]]}
               {:desc  "With a print media type"
                :forms '[[(at-media "print"
-                                   ["body" {:font-size "10pt"}])
+                                   (css "body" {:font-size "10pt"}))
                          "@media print {
                            body {
                              font-size: 10pt;
@@ -1772,28 +1825,62 @@
                          }"]]}
               {:desc  "With prefers-color-scheme"
                :forms '[[(at-media "(prefers-color-scheme: dark)"
-                                   [":root" {:--bg "#1a1a1a" :--text "white"}])
+                                   (css ":root" {:--bg "#1a1a1a" :--text "white"}))
                          "@media (prefers-color-scheme: dark) {
                            :root {
                              --bg: #1a1a1a;
                              --text: white;
                            }
+                         }"]]}
+              {:desc  "With multiple rules"
+               :forms '[[(at-media "screen and (max-width: 600px)"
+                                   (css "h1" {:font-size "1.5rem"})
+                                   (css "p" {:margin 0}))
+                         "@media screen and (max-width: 600px) {
+                           h1 {
+                             font-size: 1.5rem;
+                           }
+                           p {
+                             margin: 0;
+                           }
+                         }"]]}
+              {:desc  "With a min-width media query, dispatch from jcss.api/css"
+               :forms '[[(css "@media (min-width: 768px)"
+                              (css ".container" {:max-width "720px"}))
+                         "@media (min-width: 768px) {
+                           .container {
+                             max-width: 720px;
+                           }
                          }"]]}]}
   [s & args]
-  (block-at-rule "@media" s args)
-  #_(str "@media " s
-         " {\n  "
-         (->> args
-              (mapv layer-arg)
-              (join+indent-strings "  "))
-         "\n}"))
+  (at-media* s args nil))
 
 
+(def ^:private supports-condition-validator
+  (m/validator ::schemas/supports-condition))
+
+(def ^:private at-supports-config
+  {:sym            'at-supports
+   :prelude-kind   :supports-condition
+   :prelude-valid? (fn [s _] (supports-condition-validator s))})
+
+(defn- at-supports*
+  "Implementation of `at-supports`. See `at-keyframes` for `opts`."
+  [s args opts]
+  (block-at-rule* at-supports-config s args opts))
 
 (defn ^:public at-supports
+  "Returns a serialized @supports at-rule.
+
+   [s & args]
+   `s` is a supports condition, such as \"(display: flex)\". Each arg is a
+   string of CSS, usually a call to `css`. Invalid args are reported and
+   stripped.
+
+   Returns nil, and reports, if the condition is invalid."
   {:examples [{:desc  "Basic property support check"
                :forms '[[(at-supports "(display: flex)"
-                                      [".flex-container" {:display "flex"}])
+                                      (css ".flex-container" {:display "flex"}))
                          "@supports (display: flex) {
                            .flex-container {
                              display: flex;
@@ -1801,7 +1888,7 @@
                          }"]]}
               {:desc  "With the not operator"
                :forms '[[(at-supports "not (display: grid)"
-                                      [".layout" {:display "flex"}])
+                                      (css ".layout" {:display "flex"}))
                          "@supports not (display: grid) {
                            .layout {
                              display: flex;
@@ -1809,47 +1896,88 @@
                          }"]]}
               {:desc  "With combined conditions"
                :forms '[[(at-supports "(display: table-cell) and (display: list-item)"
-                                      [".cell" {:display "table-cell"}])
+                                      (css ".cell" {:display "table-cell"}))
                          "@supports (display: table-cell) and (display: list-item) {
                            .cell {
                              display: table-cell;
                            }
+                         }"]]}
+              {:desc  "With a selector() function"
+               :forms '[[(at-supports "selector(:has(a))"
+                                      (css ".card" {:display "grid"}))
+                         "@supports selector(:has(a)) {
+                           .card {
+                             display: grid;
+                           }
+                         }"]]}
+              {:desc  "Basic property support check, dispatch from jcss.api/css"
+               :forms '[[(css "@supports (display: flex)"
+                              (css ".flex-container" {:display "flex"}))
+                         "@supports (display: flex) {
+                           .flex-container {
+                             display: flex;
+                           }
                          }"]]}]}
   [s & args]
-  (block-at-rule "@media" s args)
-  #_(str "@supports " s
-         " {\n  "
-         (->> args
-              (mapv layer-arg)
-              (join+indent-strings "  "))
-         "\n}"))
+  (at-supports* s args nil))
 
+
+(def ^:private container-query-validator
+  (m/validator ::schemas/container-query))
+
+(def ^:private at-container-config
+  {:sym            'at-container
+   :prelude-kind   :container-query
+   :prelude-valid? (fn [s _] (container-query-validator s))})
+
+(defn- at-container*
+  "Implementation of `at-container`. See `at-keyframes` for `opts`."
+  [s args opts]
+  (block-at-rule* at-container-config s args opts))
 
 (defn ^:public at-container
+  "Returns a serialized @container at-rule.
+
+   [s & args]
+   `s` is a container query, with an optional container name before it, such
+   as \"(width > 400px)\" or \"sidebar (width > 400px)\". Each arg is a string
+   of CSS, usually a call to `css`. Invalid args are reported and stripped.
+
+   Returns nil, and reports, if the container query is invalid."
   {:examples [{:desc  "With a <size-query>"
                :forms '[[(at-container "(width > 400px)"
-                                       ["h2" {:font-size "1.5em"}])
+                                       (css "h2" {:font-size "1.5em"}))
                          "@container (width > 400px) {
                            h2 {
                              font-size: 1.5em;
                            }
                          }"]]}
               {:desc  "With an optional <container-name>"
-               :forms '[[(at-container "@container tall (height > 30rem)"
-                                       ["p" {:line-height 1.6}])
+               :forms '[[(at-container "tall (height > 30rem)"
+                                       (css "p" {:line-height 1.6}))
                          "@container tall (height > 30rem) {
-                             p {
-                               line-height: 1.6;
-                             }
-                           }"]]}]}
+                           p {
+                             line-height: 1.6;
+                           }
+                         }"]]}
+              {:desc  "With a style query"
+               :forms '[[(at-container "card style(--responsive: true)"
+                                       (css ".title" {:font-size "2rem"}))
+                         "@container card style(--responsive: true) {
+                           .title {
+                             font-size: 2rem;
+                           }
+                         }"]]}
+              {:desc  "With a <size-query>, dispatch from jcss.api/css"
+               :forms '[[(css "@container (width > 400px)"
+                              (css "h2" {:font-size "1.5em"}))
+                         "@container (width > 400px) {
+                           h2 {
+                             font-size: 1.5em;
+                           }
+                         }"]]}]}
   [s & args]
-  (block-at-rule "@media" s args)
-  #_(str "@container " s
-         " {\n  "
-         (->> args
-              (mapv layer-arg)
-              (join+indent-strings "  "))
-         "\n}"))
+  (at-container* s args nil))
 
 ;; -----------------------------------------------------------------------------
 ;; Descriptor block at-rules (name + declaration map)
@@ -2089,20 +2217,41 @@
 ;; -----------------------------------------------------------------------------
 
 
+(def ^:private scope-prelude-validator
+  (m/validator ::schemas/scope-prelude))
+
+(def ^:private at-scope-config
+  {:sym            'at-scope
+   :prelude-kind   :scope-prelude
+   :prelude-valid? (fn [s _] (scope-prelude-validator s))})
+
+(defn- at-scope*
+  "Implementation of `at-scope`. See `at-keyframes` for `opts`."
+  [s args opts]
+  (block-at-rule* at-scope-config s args opts))
+
 (defn ^:public at-scope
+  "Returns a serialized @scope at-rule.
+
+   [s & args]
+   `s` is a scope root in parentheses, with an optional scope limit, such as
+   \"(.card)\" or \"(.card) to (.content)\". Each arg is a string of CSS,
+   usually a call to `css`. Invalid args are reported and stripped.
+
+   Returns nil, and reports, if the prelude is invalid."
   {:examples [{:desc  "Basic scope with a root selector"
                :forms '[[(at-scope "(.article-body)"
-                                   ["img" {:border           "5px solid black"
-                                           :background-color "goldenrod"}])
+                                   (css "img" {:border           "5px solid black"
+                                               :background-color "goldenrod"}))
                          "@scope (.article-body) {
                            img {
-                             border: 5px solid black;
                              background-color: goldenrod;
+                             border: 5px solid black;
                            }
                          }"]]}
               {:desc  "Donut scope with root and limit"
                :forms '[[(at-scope "(.article-body) to (figure)"
-                                   ["img" {:border "5px solid black"}])
+                                   (css "img" {:border "5px solid black"}))
                          "@scope (.article-body) to (figure) {
                            img {
                              border: 5px solid black;
@@ -2110,16 +2259,24 @@
                          }"]]}
               {:desc  "Using the :scope pseudo-class"
                :forms '[[(at-scope "(.feature)"
-                                   [":scope" {:background "rebeccapurple"
-                                              :color      "antiquewhite"}])
+                                   (css ":scope" {:background "rebeccapurple"
+                                                  :color      "antiquewhite"}))
                          "@scope (.feature) {
                            :scope {
                              background: rebeccapurple;
                              color: antiquewhite;
                            }
+                         }"]]}
+              {:desc  "Basic scope with a root selector, dispatch from jcss.api/css"
+               :forms '[[(css "@scope (.card)"
+                              (css "img" {:border "1px solid black"}))
+                         "@scope (.card) {
+                           img {
+                             border: 1px solid black;
+                           }
                          }"]]}]}
   [s & args]
-  (block-at-rule "@scope " s args))
+  (at-scope* s args nil))
 
 
 (defn ^:public at-starting-style
@@ -2199,7 +2356,19 @@
                   :var     #'at-keyframes}
    'at-layer     {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
                   :impl    (fn [[_ s & args] opts] (at-layer* s args opts))
-                  :var     #'at-layer}})
+                  :var     #'at-layer}
+   'at-media     {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
+                  :impl    (fn [[_ s & args] opts] (at-media* s args opts))
+                  :var     #'at-media}
+   'at-supports  {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
+                  :impl    (fn [[_ s & args] opts] (at-supports* s args opts))
+                  :var     #'at-supports}
+   'at-container {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
+                  :impl    (fn [[_ s & args] opts] (at-container* s args opts))
+                  :var     #'at-container}
+   'at-scope     {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
+                  :impl    (fn [[_ s & args] opts] (at-scope* s args opts))
+                  :var     #'at-scope}})
 
 (defn- at-rule-selector? [sel]
   (and (nameable? sel)
