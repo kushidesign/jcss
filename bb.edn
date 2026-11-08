@@ -22,6 +22,15 @@
                                metosin/malli                        {:mvn/version "0.18.0"}}
                  :task        (exec 'cognitect.test-runner.api/test)}
 
+  sample:1      {:doc         "Write dev/sample_1/main.css from dev/sample_1/main.clj."
+                 :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                               io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                               io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
+                               design.kushi/cssyes            {:local/root "../cssyes"}
+                               metosin/malli                  {:mvn/version "0.18.0"}}
+                 :requires    ([sample-1.main])
+                 :task        (println "Wrote dev/sample_1/main.css")}
+
   test:jolt     {:doc  "Run tests in jolt"
                  :task (shell "jolt" "-M:test:jolt-test")} 
 
