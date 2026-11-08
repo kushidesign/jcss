@@ -415,6 +415,15 @@ A keyword works as a nested selector when the selector is already a valid
 keyword, such as `:&:hover`, `:&.active` or `:&>p`. Use a string for anything
 else, such as a selector with a space. Selectors are used exactly as written.
 
+Pseudo-elements such as `::before` and `::after` must be strings. Clojure
+reserves `::` for auto-resolved keywords, so `:&::after` is an invalid token
+on the JVM, even though Babashka reads it:
+```Clojure
+(css ".foo"
+     {:&:hover   {:color :red}      ;; ok, a single colon
+      "&::after" {:content "\"\""}}) ;; a string, not :&::after
+```
+
 `&` can also come after a selector, which matches an element that is both the parent and the selector. `p&` and `.bar&` are valid because the element name or class comes first:
 ```Clojure
 (css .foo 

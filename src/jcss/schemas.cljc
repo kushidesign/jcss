@@ -68,6 +68,12 @@
 (def css-prop-stack-re
   (re-pattern-be css-prop-stack-re-base))
 
+(def lvfha-selector-re
+  "Matches a nested selector that starts with :link, :visited, :focus, :hover
+   or :active, and captures the pseudo-class name. :focus-visible and
+   :focus-within do not match."
+  #"^&:(link|visited|focus|hover|active)(?![\w-])")
+
 (def nesting-selector-glued-to-ident-re
   "Matches `&` immediately followed by an identifier-start char, e.g. `&p`,
    `&_p` or `&-foo`. Invalid in CSS nesting, because a type selector must
@@ -633,7 +639,7 @@
        [:supports [:fn #(and (vector? %) (= 2 (count %))
                              (str/starts-with? (first %) "@supports"))]]
        [:lvfha    [:fn #(and (vector? %) (= 2 (count %))
-                             (re-find #"^&:(?:link|visited|focus|hover|active)" (first %)))]]
+                             (re-find lvfha-selector-re (first %)))]]
        [:nested   [:fn #(and (vector? %) (= 2 (count %))
                              (re-find #"^&" (first %)))]]
        [:other    [:fn vector?]]]]

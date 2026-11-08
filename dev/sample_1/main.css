@@ -579,13 +579,13 @@ One rule each: an unknown pseudo-element in a list drops the whole rule.
   height: fit-content;
   margin: 0;
   padding: 0.25em 0.85em 0.35em;
+  &:focus {
+    box-shadow: none;
+  }
   &:hover,
   &:active {
     border-color: rgb(from currentColor r g b / 40%);
     transform: none;
-  }
-  &:focus {
-    box-shadow: none;
   }
 }
 
@@ -713,6 +713,9 @@ body:has(#aoc_container)::after {
     touch-action: none;
     width: var(--draggable-divider-width);
     z-index: 1;
+    &:focus-visible {
+      outline: none;
+    }
     &>#draggable-divider-line {
       --c1: var(--panel-border-color);
       --c2: var(--panel-border-color);
@@ -731,9 +734,6 @@ body:has(#aoc_container)::after {
         --c2: var(--draggable-pane-divisor-color-hover);
         width: 3px;
       }
-    }
-    &:focus-visible {
-      outline: none;
     }
     @media screen and (min-width: 768px) {
       display: block;
@@ -1273,15 +1273,15 @@ popover menu.
   text-align: left;
   white-space: nowrap;
   width: auto;
+  &:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   &:hover,
   &:focus-visible,
   &[aria-current="true"] {
     background: var(--hover-color);
     color: var(--fg);
-  }
-  &:focus-visible {
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
 }
 

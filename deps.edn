@@ -66,6 +66,15 @@
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
+                 ;; for `bb bench:sample-1`. JCSS vs Garden on dev/sample_1.
+                 :bench    {:extra-paths   ["dev"]
+                            :extra-deps    {com.lambdaisland/garden {:mvn/version "1.10.609"}
+                                            criterium/criterium     {:mvn/version "0.4.6"}}
+                            :override-deps {design.kushi/cssyes            {:local/root "../cssyes"}
+                                            io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                                            io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                                            io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}
+                            :main-opts     ["-m" "sample-1.bench"]}
                  ;; for `bb readme`, used with :test
                  :readme    {:extra-paths ["dev"]
                              :main-opts   ["-m" "readme-gen"]}

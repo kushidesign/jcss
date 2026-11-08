@@ -1330,11 +1330,29 @@
   (or (some->> x kw->cssvar hydrated-css-var)
       x))
 
+(defn- selector-sort-key
+  "A nested selector with its whitespace collapsed, so its sort position does
+   not depend on how a multi-line selector is indented."
+  [k]
+  (str/replace (as-str k) #"\s+" " "))
+
+(defn- lvfha-rank
+  "The position of a selector's leading :link, :visited, :focus, :hover or
+   :active pseudo-class in LVFHA order, e.g. 4 for \"&:hover:not(.a)\". For a
+   selector list, the earliest one, so \"&:active, &:focus\" ranks as :focus
+   and stays before :hover."
+  [k]
+  (some->> (split-outside-strings+parens (as-str k) \,)
+           (keep #(some->> (re-find schemas/lvfha-selector-re (str/trim %))
+                           second
+                           (str "&:")
+                           (get jcss.data/lvfha-pseudos-order-strs)))
+           seq
+           (apply min)))
+
 (defn- sorted-lvfha [coll]
   (into []
-        (sort-by #(->> %
-                       first
-                       (get jcss.data/lvfha-pseudos-order-strs))
+        (sort-by (comp (juxt lvfha-rank selector-sort-key) first)
                  coll)))
 
 (defn- keyframe-offset
@@ -1359,7 +1377,7 @@
 
 (defn- sorted-nested [coll]
   (into []
-        (sort-by #(->> % first)
+        (sort-by (comp selector-sort-key first)
                  coll)))
 
 (defn- sorted-mqs [coll]

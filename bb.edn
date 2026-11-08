@@ -31,6 +31,22 @@
                  :requires    ([sample-1.main])
                  :task        (println "Wrote dev/sample_1/main.css")}
 
+  sample:1:garden {:doc         "Write dev/sample_1/garden.clj, a Garden version of sample 1, for bench:sample-1."
+                   :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                                 io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                                 io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
+                                 design.kushi/cssyes            {:local/root "../cssyes"}
+                                 metosin/malli                  {:mvn/version "0.18.0"}}
+                   :requires    ([sample-1.main] [jcss-to-garden])
+                   :task        (let [skipped (jcss-to-garden/write-source! 'sample-1.garden
+                                                                       "dev/sample_1/garden.clj"
+                                                                       sample-1.main/rules)]
+                                  (println "Wrote dev/sample_1/garden.clj")
+                                  (println "Skipped:" (frequencies skipped)))}
+
+  bench:sample-1 {:doc  "Time JCSS against Garden on dev/sample_1. Run sample:1:garden first after changing sample 1."
+                  :task (clojure "-M:bench")}
+
   test:jolt     {:doc  "Run tests in jolt"
                  :task (shell "jolt" "-M:test:jolt-test")} 
 

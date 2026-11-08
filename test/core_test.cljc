@@ -515,6 +515,21 @@
     (is (= (css ".a" {:--gap_2X :4px})
            ".a {\n  --gap_2X: 4px;\n}"))))
 
+(deftest lvfha-order
+  (testing ":focus-visible is not ranked as :focus"
+    (is (= (css ".a" {"&:hover" {:c :red} "&:focus-visible" {:c :blue}})
+           ".a {\n  &:focus-visible {\n    color: blue;\n  }\n  &:hover {\n    color: red;\n  }\n}")))
+
+  (testing "a selector list ranks by its earliest pseudo-class"
+    (is (= (css ".a" {"&:hover" {:c :red} "&:active, &:focus" {:c :blue}})
+           ".a {\n  &:active, &:focus {\n    color: blue;\n  }\n  &:hover {\n    color: red;\n  }\n}")))
+
+  (testing "ties sort by selector, not by map order"
+    (let [m (into {"&:hover:not(.b)" {:c :red} "&:hover:not(.a)" {:c :blue}}
+                  (map (fn [i] [(str "--v" i) i]))
+                  (range 10))]
+      (is (re-find #"(?s)&:hover:not\(\.a\).*&:hover:not\(\.b\)" (css ".x" m))))))
+
 (deftest svg-data-url-test
   (testing "adds xmlns, single-quotes attrs, encodes #"
     (is (= (svg-data-url [:svg {:viewBox "0 0 10 6"}
