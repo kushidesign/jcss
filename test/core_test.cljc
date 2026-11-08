@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -473,6 +473,7 @@
    'at-scope     at-scope
    'at-starting-style at-starting-style
    'at-font-face at-font-face
+   'at-counter-style at-counter-style
    'css          css})
 
 (defn- eval-example-form
@@ -516,6 +517,7 @@
 ;; bb reports at-scope
 ;; bb reports at-starting-style
 ;; bb reports at-font-face
+;; bb reports at-counter-style
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1188,6 +1190,97 @@
                 (at-font-face 42)
                 (css "@font-face foo" {:font-family "A"})
                 (css "@font-face")))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-counter-style-test
+  (check-examples #'at-counter-style)
+
+  (testing "invalid-args, at-counter-style, name is reserved"
+    (is (= (capture (at-counter-style "decimal" {:system "cyclic"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-counter-style
+               :form (at-counter-style "decimal" {:system "cyclic"})
+               :invalid {:counter-style-name ["decimal"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-counter-style, name starts with a digit"
+    (is (= (capture (at-counter-style "1x" {:system "cyclic"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-counter-style
+               :form (at-counter-style "1x" {:system "cyclic"})
+               :invalid {:counter-style-name ["1x"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-counter-style, name is a keyword"
+    (is (= (capture (at-counter-style :thumbs {:system "cyclic"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-counter-style
+               :form (at-counter-style :thumbs {:system "cyclic"})
+               :invalid {:counter-style-name [:thumbs]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-counter-style, bad descriptor"
+    (is (= (capture (at-counter-style "thumbs" {:system "cyclic" :c:p :red}))
+           '{:result "@counter-style thumbs {\n  system: cyclic;\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-counter-style
+               :form (at-counter-style "thumbs" {:system "cyclic" :c:p :red})
+               :invalid {:descriptors [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-counter-style, arg is not a map"
+    (is (= (capture (at-counter-style "thumbs" 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-counter-style
+               :form (at-counter-style "thumbs" 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-counter-style, dispatch from css, no name"
+    (is (= (capture (css "@counter-style" {:system "cyclic"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@counter-style" {:system "cyclic"})
+               :invalid {:counter-style-name [nil]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args-shape, at-counter-style, dispatch from css, two maps"
+    (is (= (capture (css "@counter-style thumbs" {:system "cyclic"} {:suffix "x"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@counter-style thumbs" {:system "cyclic"} {:suffix "x"})
+               :usage-forms
+               [(css "@counter-style thumbs" {:system "cyclic" :symbols "\"\\1F44D\""})]
+               :outcome :nil-returned}]})))
+
+  (testing "at-counter-style, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-counter-style "decimal" {:system "cyclic"})
+                (at-counter-style "1x" {:c:p :red})
+                (at-counter-style "thumbs" 42)
+                (css "@counter-style" {:system "cyclic"})))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

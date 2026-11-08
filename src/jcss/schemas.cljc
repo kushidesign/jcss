@@ -211,6 +211,20 @@
   (and (loose-prelude? s)
        (boolean (re-find #"^\s*(\(|to\s*\()" s))))
 
+(def ^:private reserved-counter-style-names
+  #{"none" "decimal" "disc" "square" "circle" "disclosure-open"
+    "disclosure-closed" "inherit" "initial" "unset" "revert" "revert-layer"
+    "default"})
+
+(defn counter-style-name?
+  "A CSS identifier that is not reserved, e.g. \"thumbs\". CSS does not allow
+   \"none\", the CSS-wide keywords, or the predefined styles that cannot be
+   overridden, such as \"decimal\" and \"disc\"."
+  [s]
+  (and (string? s)
+       (boolean (re-find css-identifier-name-re s))
+       (not (contains? reserved-counter-style-names (str/lower-case s)))))
+
 (defn container-query?
   "Loose check for a @container prelude, e.g. \"sidebar (width > 400px)\"."
   [s]
@@ -611,6 +625,17 @@
                       "(.article-body) to (figure)"
                       "to (.content)"]}
       scope-prelude?]
+
+     ::counter-style-name
+     [:fn {:desc     (str "A string with a valid CSS identifier name."
+                          "\n"
+                          "- Satisfies: " css-identifier-name-re
+                          "\n"
+                          "- Not none, decimal, disc, square, circle,"
+                          " disclosure-open, disclosure-closed, or a CSS-wide"
+                          " keyword such as inherit")
+           :examples ["thumbs" "circled-alpha" "my-list"]}
+      counter-style-name?]
 
      ::container-query
      [:fn {:desc     (str "A string with an optional container name and a"

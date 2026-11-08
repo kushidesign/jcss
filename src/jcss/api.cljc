@@ -337,6 +337,11 @@
    display"
   (humanized-schema-properties-collection ::schemas/scope-prelude))
 
+(def counter-style-name-specs
+  "All the relevant subforms within the counter-style-name schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/counter-style-name))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -700,6 +705,15 @@
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
                                                                   "This at-rule takes no prelude. No CSS will be returned.")]])}
+   :counter-style-name {:label                 "Invalid @counter-style name:"
+                        :examples-values-label "A @counter-style name must satisfy:"
+                        :humanized-examples    counter-style-name-specs
+                        :additional-notes      (bling [:p
+                                                       [:br]
+                                                       [:br]
+                                                       [:italic
+                                                        (indented-str (:margin-inline-start callout-config)
+                                                                      "No CSS will be returned without a valid @counter-style name.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -2211,29 +2225,59 @@
   [m]
   (at-font-face* nil [m] nil))
 
+(def ^:private counter-style-name-validator
+  (m/validator ::schemas/counter-style-name))
+
+(def ^:private at-counter-style-config
+  {:sym            'at-counter-style
+   :prelude-kind   :counter-style-name
+   :prelude-valid? counter-style-name-validator})
+
+(defn- at-counter-style*
+  "Implementation of `at-counter-style`. See `descriptor-at-rule*`."
+  [prelude args opts]
+  (descriptor-at-rule* at-counter-style-config prelude args opts))
+
 (defn ^:public at-counter-style
+  "Returns a serialized @counter-style at-rule.
+
+   [s m]
+   `s` is the counter style name. `m` is a map of descriptors, such as
+   `:system`, `:symbols`, and `:suffix`. String values are used as is, so
+   quote them yourself where CSS needs a string. Invalid descriptors are
+   reported and stripped.
+
+   Returns nil, and reports, if the name is invalid or `m` is not a map."
   {:examples [{:desc  "Cyclic counter with emoji symbol"
                :forms '[[(at-counter-style "thumbs"
                                            {:system  "cyclic"
                                             :symbols "\"\\1F44D\""
                                             :suffix  "\" \""})
                          "@counter-style thumbs {
-                           system: cyclic;
-                           symbols: \"\\1F44D\";
                            suffix: \" \";
+                           symbols: \"\\1F44D\";
+                           system: cyclic;
                          }"]]}
-              {:desc  "Fixed counter with box-drawing characters"
+              {:desc  "Fixed counter with circled letters"
                :forms '[[(at-counter-style "circled-alpha"
                                            {:system  "fixed"
                                             :symbols "Ⓐ Ⓑ Ⓒ Ⓓ Ⓔ"
                                             :suffix  "\" \""})
                          "@counter-style circled-alpha {
-                           system: fixed;
-                           symbols: Ⓐ Ⓑ Ⓒ Ⓓ Ⓔ;
                            suffix: \" \";
+                           symbols: Ⓐ Ⓑ Ⓒ Ⓓ Ⓔ;
+                           system: fixed;
+                         }"]]}
+              {:desc  "Cyclic counter, dispatch from jcss.api/css"
+               :forms '[[(css "@counter-style thumbs"
+                              {:system  "cyclic"
+                               :symbols "\"\\1F44D\""})
+                         "@counter-style thumbs {
+                           symbols: \"\\1F44D\";
+                           system: cyclic;
                          }"]]}]}
   [s m]
-  (str "@counter-style " s " " (ruleset* nil m nil)))
+  (at-counter-style* s [m] nil))
 
 
 (defn ^:public at-page
@@ -2543,6 +2587,10 @@
                   :arity   1
                   :impl    at-font-face*
                   :var     #'at-font-face}
+   'at-counter-style {:schemas :any
+                      :arity   1
+                      :impl    at-counter-style*
+                      :var     #'at-counter-style}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args

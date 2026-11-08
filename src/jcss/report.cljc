@@ -95,6 +95,7 @@
    [:supports-condition {:optional true} [:vector any?]]
    [:container-query {:optional true} [:vector any?]]
    [:scope-prelude {:optional true} [:vector any?]]
+   [:counter-style-name {:optional true} [:vector any?]]
    [:args {:optional true} [:vector any?]]
    [:descriptors {:optional true} [:vector [:tuple any? any?]]]
    [:prelude {:optional true} [:vector any?]]
