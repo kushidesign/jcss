@@ -66,6 +66,9 @@
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
+                 ;; for `bb readme`, used with :test
+                 :readme    {:extra-paths ["dev"]
+                             :main-opts   ["-m" "readme-gen"]}
                  ;; for `bb reports`, used with :test
                  :reports   {:extra-paths ["dev"]
                              :main-opts   ["-m" "report-preview"]}

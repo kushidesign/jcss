@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition at-font-feature-values stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition at-font-feature-values at-import at-namespace at-charset stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -193,13 +193,13 @@
                :outcome :fallback}]})))
 
   (testing "unsupported-at-rule"
-    (is (= (capture (css "@import url(foo.css)"))
+    (is (= (capture (css "@swash" {:fancy 1}))
            '{:result nil
              :reports
              [{:jcss.report/type :unsupported-at-rule
                :jcss.report/level :warning
                :fn jcss.api/css
-               :form (at-import "url(foo.css)")
+               :form (at-swash {:fancy 1})
                :schema :jcss.schemas/at-rule
                :outcome :nil-returned}]}))))
 
@@ -223,7 +223,7 @@
               (css ".foo")
               (css "@keyframes fade" {:from {:opacity 0}} {:to {:opacity 1}})
               (css ".foo" {:media/huge {:color :red}})
-              (css "@import url(foo.css)")))]
+              (css "@swash" {:fancy 1})))]
     (is (report/valid-report? r)
         (pr-str (m/explain report/Report r)))))
 
@@ -479,6 +479,9 @@
    'at-position-try at-position-try
    'at-view-transition at-view-transition
    'at-font-feature-values at-font-feature-values
+   'at-import    at-import
+   'at-namespace at-namespace
+   'at-charset   at-charset
    'css          css})
 
 (defn- eval-example-form
@@ -528,6 +531,9 @@
 ;; bb reports at-position-try
 ;; bb reports at-view-transition
 ;; bb reports at-font-feature-values
+;; bb reports at-import
+;; bb reports at-namespace
+;; bb reports at-charset
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -543,6 +549,50 @@
   (testing "at-layer, statement dispatch from css"
     (is (= (css "@layer reset, base")
            "@layer reset, base;")))
+
+  (testing "at-layer, map of rulesets keeps map order"
+    (is (= (at-layer "base" {".zeta" {:c :red} ".alpha" {:c :blue}})
+           "@layer base {\n  .zeta {\n    color: red;\n  }\n  .alpha {\n    color: blue;\n  }\n}")))
+
+  (testing "at-layer, maps and strings mixed, in arg order"
+    (is (= (at-layer "base" {".a" {:c :red}} (css ".b" {:c :blue}))
+           "@layer base {\n  .a {\n    color: red;\n  }\n  .b {\n    color: blue;\n  }\n}")))
+
+  (testing "invalid-args, at-layer, ruleset with a bad selector"
+    (is (= (capture (at-layer "base" {"{}" {:c :red} ".a" {:c :blue}}))
+           '{:result "@layer base {\n  .a {\n    color: blue;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-layer
+               :form (at-layer "base" {"{}" {:c :red} ".a" {:c :blue}})
+               :invalid {:rulesets [["{}" {:c :red}]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-layer, bad style map entry in a ruleset"
+    (is (= (capture (at-layer "base" {".a" {:c:p :red :c :blue}}))
+           '{:result "@layer base {\n  .a {\n    color: blue;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-layer
+               :form (at-layer "base" {".a" {:c:p :red :c :blue}})
+               :invalid {:style-map-entries [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "unordered-map, at-layer, hash map of rulesets"
+    (let [m        (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))
+          {:keys [reports]} (capture (at-layer "base" m))]
+      (is (= (mapv #(dissoc % :form) reports)
+             '[{:jcss.report/type :unordered-map
+                :jcss.report/level :warning
+                :fn jcss.api/at-layer
+                :count 20
+                :outcome :passed-through}]))))
+
+  (testing "at-layer, array-map of rulesets is not reported"
+    (let [m (apply array-map (mapcat (fn [i] [(str ".r" i) {:c :red}]) (range 20)))]
+      (is (empty? (:reports (capture (at-layer "base" m)))))))
 
   (testing "at-layer, vector arg is still accepted"
     (is (= (at-layer "base" [".a" {:c :red}])
@@ -570,7 +620,7 @@
                :invalid {:args [42]}
                :outcome :stripped}]})))
 
-  (testing "invalid-args, at-layer, arg is a map"
+  (testing "invalid-args, at-layer, ruleset value is not a style map"
     (is (= (capture (at-layer "base" {:color :red} (css ".a" {:c :red})))
            '{:result "@layer base {\n  .a {\n    color: red;\n  }\n}"
              :reports
@@ -578,7 +628,7 @@
                :jcss.report/level :warning
                :fn jcss.api/at-layer
                :form (at-layer "base" {:color :red} ".a {\n  color: red;\n}")
-               :invalid {:args [{:color :red}]}
+               :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-layer, name starts with a digit"
@@ -642,6 +692,8 @@
                 (at-layer "base" (css ".foo" {:c:p :red}))
                 (at-layer "base" 42)
                 (at-layer "1base" 42 (css ".foo" {:c:p :red}))
+                (at-layer "base" {"{}" {:c :red}})
+                (at-layer "base" (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20)))
                 (at-layer :base)
                 (css "@layer 1base" 42)))]
       (is (report/valid-report? r)
@@ -713,7 +765,7 @@
                :invalid {:args [42]}
                :outcome :stripped}]})))
 
-  (testing "invalid-args, at-media, arg is a map"
+  (testing "invalid-args, at-media, ruleset value is not a style map"
     (is (= (capture (at-media "print" {:color :red} (css ".a" {:c :red})))
            '{:result "@media print {\n  .a {\n    color: red;\n  }\n}"
              :reports
@@ -721,7 +773,7 @@
                :jcss.report/level :warning
                :fn jcss.api/at-media
                :form (at-media "print" {:color :red} ".a {\n  color: red;\n}")
-               :invalid {:args [{:color :red}]}
+               :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-media, dispatch from css, arg is a number"
@@ -830,7 +882,7 @@
                :invalid {:args [42]}
                :outcome :stripped}]})))
 
-  (testing "invalid-args, at-supports, arg is a map"
+  (testing "invalid-args, at-supports, ruleset value is not a style map"
     (is (= (capture (at-supports "(display: flex)" {:color :red} (css ".a" {:c :red})))
            '{:result "@supports (display: flex) {\n  .a {\n    color: red;\n  }\n}"
              :reports
@@ -838,7 +890,7 @@
                :jcss.report/level :warning
                :fn jcss.api/at-supports
                :form (at-supports "(display: flex)" {:color :red} ".a {\n  color: red;\n}")
-               :invalid {:args [{:color :red}]}
+               :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-supports, dispatch from css, arg is a number"
@@ -924,7 +976,7 @@
                :invalid {:args [42]}
                :outcome :stripped}]})))
 
-  (testing "invalid-args, at-container, arg is a map"
+  (testing "invalid-args, at-container, ruleset value is not a style map"
     (is (= (capture (at-container "(width > 400px)" {:color :red} (css ".a" {:c :red})))
            '{:result "@container (width > 400px) {\n  .a {\n    color: red;\n  }\n}"
              :reports
@@ -932,7 +984,7 @@
                :jcss.report/level :warning
                :fn jcss.api/at-container
                :form (at-container "(width > 400px)" {:color :red} ".a {\n  color: red;\n}")
-               :invalid {:args [{:color :red}]}
+               :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-container, dispatch from css, arg is a number"
@@ -1033,7 +1085,7 @@
                :invalid {:args [42]}
                :outcome :stripped}]})))
 
-  (testing "invalid-args, at-scope, arg is a map"
+  (testing "invalid-args, at-scope, ruleset value is not a style map"
     (is (= (capture (at-scope "(.card)" {:color :red} (css ".a" {:c :red})))
            '{:result "@scope (.card) {\n  .a {\n    color: red;\n  }\n}"
              :reports
@@ -1041,7 +1093,7 @@
                :jcss.report/level :warning
                :fn jcss.api/at-scope
                :form (at-scope "(.card)" {:color :red} ".a {\n  color: red;\n}")
-               :invalid {:args [{:color :red}]}
+               :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-scope, dispatch from css, arg is a number"
@@ -1087,7 +1139,7 @@
                :invalid {:args [42]}
                :outcome :stripped}]})))
 
-  (testing "invalid-args, at-starting-style, arg is a map"
+  (testing "invalid-args, at-starting-style, ruleset value is not a style map"
     (is (= (capture (at-starting-style {:opacity 0}))
            '{:result "@starting-style {\n}"
              :reports
@@ -1095,7 +1147,7 @@
                :jcss.report/level :warning
                :fn jcss.api/at-starting-style
                :form (at-starting-style {:opacity 0})
-               :invalid {:args [{:opacity 0}]}
+               :invalid {:rulesets [[:opacity 0]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-starting-style, dispatch from css, arg is a number"
@@ -1696,6 +1748,185 @@
                 (at-font-feature-values "" {"@swash" {:fancy -1}})
                 (at-font-feature-values "Roboto" 42)
                 (css "@font-feature-values" {"@swash" {:fancy 2}})))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-import-test
+  (check-examples #'at-import)
+
+  (testing "at-import, url() with a supports condition and a media query"
+    (is (= (at-import "url(foo.css) supports(display: grid) screen")
+           "@import url(foo.css) supports(display: grid) screen;")))
+
+  (testing "invalid-args, at-import, bare path with no quotes"
+    (is (= (capture (at-import "custom.css"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-import
+               :form (at-import "custom.css")
+               :invalid {:import-prelude ["custom.css"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-import, has a semicolon"
+    (is (= (capture (at-import "\"a.css\"; body{}"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-import
+               :form (at-import "\"a.css\"; body{}")
+               :invalid {:import-prelude ["\"a.css\"; body{}"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-import, prelude is a keyword"
+    (is (= (capture (at-import :custom.css))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-import
+               :form (at-import :custom.css)
+               :invalid {:import-prelude [:custom.css]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-import, dispatch from css, no prelude"
+    (is (= (capture (css "@import"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@import")
+               :invalid {:import-prelude [nil]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args-shape, at-import, dispatch from css, extra arg"
+    (is (= (capture (css "@import \"a.css\"" {:x 1}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@import \"a.css\"" {:x 1})
+               :usage-forms [(css "@import url(\"custom.css\")")]
+               :outcome :nil-returned}]})))
+
+  (testing "at-import, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-import "custom.css")
+                (css "@import")
+                (css "@import \"a.css\"" {:x 1})))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-namespace-test
+  (check-examples #'at-namespace)
+
+  (testing "at-namespace, quoted url"
+    (is (= (at-namespace "\"http://www.w3.org/1999/xhtml\"")
+           "@namespace \"http://www.w3.org/1999/xhtml\";")))
+
+  (testing "invalid-args, at-namespace, url is not quoted or in url()"
+    (is (= (capture (at-namespace "svg http://x"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-namespace
+               :form (at-namespace "svg http://x")
+               :invalid {:namespace-prelude ["svg http://x"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-namespace, two prefixes"
+    (is (= (capture (at-namespace "a b url(http://x)"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-namespace
+               :form (at-namespace "a b url(http://x)")
+               :invalid {:namespace-prelude ["a b url(http://x)"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-namespace, dispatch from css, no prelude"
+    (is (= (capture (css "@namespace"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@namespace")
+               :invalid {:namespace-prelude [nil]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-namespace, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-namespace "svg http://x")
+                (css "@namespace")))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-charset-test
+  (check-examples #'at-charset)
+
+  (testing "at-charset, already quoted"
+    (is (= (at-charset "\"utf-8\"")
+           "@charset \"utf-8\";")))
+
+  (testing "invalid-args, at-charset, has a space"
+    (is (= (capture (at-charset "utf 8"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-charset
+               :form (at-charset "utf 8")
+               :invalid {:charset ["utf 8"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-charset, unbalanced quotes"
+    (is (= (capture (at-charset "\"utf-8"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-charset
+               :form (at-charset "\"utf-8")
+               :invalid {:charset ["\"utf-8"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-charset, is a keyword"
+    (is (= (capture (at-charset :utf-8))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-charset
+               :form (at-charset :utf-8)
+               :invalid {:charset [:utf-8]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args-shape, at-charset, dispatch from css, extra arg"
+    (is (= (capture (css "@charset utf-8" "x"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@charset utf-8" "x")
+               :usage-forms [(css "@charset utf-8")]
+               :outcome :nil-returned}]})))
+
+  (testing "at-charset, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-charset "utf 8")
+                (css "@charset")
+                (css "@charset utf-8" "x")))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

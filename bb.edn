@@ -32,6 +32,9 @@
                  :task (apply clojure "-M:test:snapshot" (or (seq *command-line-args*)
                                                         ["jcss.api/css" "core-test"]))}
 
+  readme        {:doc  "Regenerate the at-rule examples in README.md from the :examples metadata of the at-rule fns in jcss.api."
+                 :task (clojure "-M:test:readme")}
+
   reports       {:doc  "Show the report data and the default printed warning for each invalid-args test case. Optional arg filters by testing label."
                  :task (apply clojure "-M:test:reports" *command-line-args*)}
 
@@ -47,4 +50,34 @@
                  :task    (clojure "-T:build" "deploy")}
 
   install       {:doc  "Install the JAR locally (build via ci)."
-                 :task (clojure "-T:build" "install")}}}
+                 :task (clojure "-T:build" "install")}
+
+  git-deps-docs
+  {:doc      "Regenerate docs/git-deps.md from the latest tag, or from HEAD if there are no tags yet"
+   :requires ([babashka.process :as p]
+              [clojure.string :as str])
+   :task
+   (let [sh           (fn [& args]
+                        (-> (apply p/shell {:out :string :err :string :continue true} args)
+                            :out
+                            str/trim))
+         tag          (not-empty (sh "git describe --tags --abbrev=0"))
+         sha          (sh "git rev-list -n 1" (or tag "HEAD"))
+         ;; git@github.com:owner/repo.git -> https://github.com/owner/repo
+         url          (-> (sh "git remote get-url origin")
+                          (str/replace (re-pattern "^git@github[.]com:") "https://github.com/")
+                          (str/replace (re-pattern "[.]git$") ""))
+         [owner repo] (take-last 2 (str/split url (re-pattern "/")))
+         lib          (second (re-find (re-pattern "[(]def lib '(\\S+)[)]")
+                                       (slurp "build.clj")))
+         tmpl         (slurp "docs/git-deps.template.md")]
+     (spit "docs/git-deps.md"
+           (-> tmpl
+               (str/replace "{{LIB}}" lib)
+               (str/replace "{{INFERRED_LIB}}" (str "io.github." owner "/" repo))
+               (str/replace "{{URL}}" (str "\"" url "\""))
+               (str/replace "{{TAG}}" (str "\"" (or tag "<no tag yet>") "\""))
+               (str/replace "{{SHA}}" (str "\"" sha "\""))))
+     (when-not tag
+       (println "No tags yet, so the SHA is from HEAD. Rerun after tagging a release."))
+     (println "Wrote docs/git-deps.md for" (or tag "HEAD") sha))}}}

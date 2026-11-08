@@ -1,0 +1,149 @@
+(ns readme-gen
+  "Regenerates the at-rule examples section of README.md from the :examples
+   metadata of the public at-rule fns in jcss.api.
+
+   The section is everything between these two lines in README.md:
+   <!-- at-rule-examples:start -->
+   <!-- at-rule-examples:end -->
+
+   Each fn gets a heading and some of its examples. An example is shown if its
+   map has `:readme? true`. A fn with no such example shows its first example
+   that calls `css`, so the README teaches `css` dispatch by default.
+
+   Example forms are read from the source with rewrite-clj, so they keep their
+   hand-written formatting.
+
+   Usage:
+   bb readme"
+  (:require [clojure.string :as str]
+            [jcss.util :refer [str-ml]]
+            [rewrite-clj.zip :as z]))
+
+
+;; -----------------------------------------------------------------------------
+;; # Reading the examples
+;; -----------------------------------------------------------------------------
+
+(def ^:private api-file "src/jcss/api.cljc")
+(def ^:private readme-file "README.md")
+(def ^:private start-marker "<!-- at-rule-examples:start -->")
+(def ^:private end-marker "<!-- at-rule-examples:end -->")
+
+(defn- children [zloc]
+  (take-while some? (iterate z/right (z/down zloc))))
+
+(defn- dedent-form-source
+  "Source text of the form at `zloc`. Lines after the first are indented
+   relative to the form's column in the file, so that indentation is removed."
+  [zloc]
+  (let [[_ col]          (z/position zloc)
+        [first-line & more] (str/split-lines (z/string zloc))
+        indent           (re-pattern (str "^ {0," (dec col) "}"))]
+    (str/join "\n" (cons first-line (map #(str/replace-first % indent "") more)))))
+
+(defn- public-at-rule-defn
+  "{:fn-name sym :examples-zloc zloc} if `zloc` is a (defn ^:public at-... )
+   form with an :examples entry, otherwise nil."
+  [zloc]
+  (when (and (= :list (z/tag zloc))
+             (= 'defn (some-> zloc z/down z/sexpr)))
+    (let [[_ name-loc & more] (children zloc)
+          fn-name             (z/sexpr name-loc)
+          attr-map            (some #(when (= :map (z/tag %)) %) more)
+          examples            (some-> attr-map (z/get :examples))]
+      (when (and (symbol? fn-name)
+                 (:public (meta fn-name))
+                 (str/starts-with? (name fn-name) "at-")
+                 examples)
+        {:fn-name       fn-name
+         :examples-zloc examples}))))
+
+(defn- examples
+  "Each example of a fn, as {:desc :readme? :form-src :form-head :expected}."
+  [examples-zloc]
+  (for [ex-loc   (children examples-zloc)
+        :let     [ex       (z/sexpr ex-loc)
+                  ;; '[[form expected] ...]
+                  forms    (-> ex-loc (z/get :forms) z/down)]
+        pair-loc (children forms)
+        :let     [[form-loc expected-loc] (children pair-loc)]]
+    {:desc      (:desc ex)
+     :readme?   (:readme? ex)
+     :form-src  (dedent-form-source form-loc)
+     :form-head (some-> form-loc z/down z/sexpr)
+     :expected  (str-ml (z/sexpr expected-loc))}))
+
+(defn- at-rule-fns []
+  (let [zloc (z/of-file api-file {:track-position? true})]
+    (->> (iterate z/right zloc)
+         (take-while some?)
+         (keep public-at-rule-defn)
+         (map (fn [{:keys [fn-name examples-zloc]}]
+                {:fn-name  fn-name
+                 :examples (examples examples-zloc)})))))
+
+(def ^:private fn-order
+  "Order of the at-rules in the README. Fns not listed here come last, in
+   source order."
+  '[at-media at-supports at-container at-layer at-keyframes at-font-face
+    at-scope at-starting-style at-property at-counter-style
+    at-font-feature-values at-page at-position-try at-view-transition
+    at-import at-namespace at-charset])
+
+(defn- sorted-fns [fns]
+  (let [index (zipmap fn-order (range))]
+    (sort-by #(get index (:fn-name %) Long/MAX_VALUE) fns)))
+
+(defn- readme-examples
+  "The examples of a fn to show in the README."
+  [examples]
+  (or (seq (filter :readme? examples))
+      (take 1 (filter #(= 'css (:form-head %)) examples))))
+
+
+;; -----------------------------------------------------------------------------
+;; # Writing the README section
+;; -----------------------------------------------------------------------------
+
+(defn- readme-desc
+  "The example description, without the dispatch note that only makes sense
+   in the fn's own examples, and with < and > escaped for markdown."
+  [desc]
+  (-> desc
+      (str/replace #",? dispatch from jcss\.api/css$" "")
+      (str/replace "<" "&lt;")
+      (str/replace ">" "&gt;")))
+
+(defn- example-md [{:keys [desc form-src expected]}]
+  (str (readme-desc desc) "\n"
+       "```Clojure\n" form-src "\n```\n"
+       "```css\n" expected "\n```\n"))
+
+(defn- fn-md [{:keys [fn-name examples]}]
+  (let [at-rule (str "@" (subs (name fn-name) 3))]
+    (str "### " at-rule "\n\n"
+         (str/join "\n" (map example-md (readme-examples examples)))
+         "\n<br>\n")))
+
+(defn- section-md [fns]
+  (str start-marker "\n"
+       "<!-- Generated by `bb readme` from the :examples metadata of the"
+       " at-rule fns in jcss.api. Do not edit by hand. -->\n\n"
+       (str/join "\n" (map fn-md fns))
+       "\n" end-marker))
+
+(defn -main [& _]
+  (let [readme (slurp readme-file)
+        start  (str/index-of readme start-marker)
+        end    (some->> (str/index-of readme end-marker) (+ (count end-marker)))]
+    (if-not (and start end (< start end))
+      (println (str "Could not find " start-marker " and " end-marker
+                    " in " readme-file))
+      (let [fns (sorted-fns (at-rule-fns))]
+        (spit readme-file
+              (str (subs readme 0 start)
+                   (section-md fns)
+                   (subs readme end)))
+        (println (str "Wrote examples for " (count fns) " at-rule fns to "
+                      readme-file))))
+    (shutdown-agents)))

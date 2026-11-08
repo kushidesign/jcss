@@ -100,8 +100,12 @@
    [:property-name {:optional true} [:vector any?]]
    [:position-try-name {:optional true} [:vector any?]]
    [:font-family {:optional true} [:vector any?]]
+   [:import-prelude {:optional true} [:vector any?]]
+   [:namespace-prelude {:optional true} [:vector any?]]
+   [:charset {:optional true} [:vector any?]]
    [:feature-values {:optional true} [:vector [:tuple any? any?]]]
    [:args {:optional true} [:vector any?]]
+   [:rulesets {:optional true} [:vector [:tuple any? any?]]]
    [:descriptors {:optional true} [:vector [:tuple any? any?]]]
    [:prelude {:optional true} [:vector any?]]
    [:top-level-keys {:optional true} [:vector any?]]
@@ -161,6 +165,13 @@
                    [:fn symbol?]
                    [:form any?]
                    [:usage-forms [:vector any?]]
+                   [:outcome Outcome])]
+
+   [:unordered-map
+    (report-schema :warning
+                   [:fn symbol?]
+                   [:form any?]
+                   [:count int?]
                    [:outcome Outcome])]
 
    [:unknown-breakpoint

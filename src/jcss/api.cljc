@@ -367,6 +367,26 @@
    humanized for display"
   (humanized-schema-properties-collection ::schemas/font-feature-values-entry))
 
+(def import-prelude-specs
+  "All the relevant subforms within the import-prelude schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/import-prelude))
+
+(def namespace-prelude-specs
+  "All the relevant subforms within the namespace-prelude schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/namespace-prelude))
+
+(def charset-name-specs
+  "All the relevant subforms within the charset-name schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/charset-name))
+
+(def block-at-rule-ruleset-specs
+  "All the relevant subforms within the block-at-rule-ruleset schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/block-at-rule-ruleset))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -775,6 +795,33 @@
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
                                                                   "No CSS will be returned without a valid font family.")]])}
+   :import-prelude {:label                 "Invalid @import prelude:"
+    :examples-values-label "An @import prelude must satisfy:"
+    :humanized-examples    import-prelude-specs
+    :additional-notes      (bling [:p
+                                   [:br]
+                                   [:br]
+                                   [:italic
+                                    (indented-str (:margin-inline-start callout-config)
+                                                  "No CSS will be returned without a valid @import prelude.")]])}
+   :namespace-prelude {:label                 "Invalid @namespace prelude:"
+    :examples-values-label "A @namespace prelude must satisfy:"
+    :humanized-examples    namespace-prelude-specs
+    :additional-notes      (bling [:p
+                                   [:br]
+                                   [:br]
+                                   [:italic
+                                    (indented-str (:margin-inline-start callout-config)
+                                                  "No CSS will be returned without a valid @namespace prelude.")]])}
+   :charset {:label                 "Invalid @charset encoding:"
+    :examples-values-label "A @charset encoding must satisfy:"
+    :humanized-examples    charset-name-specs
+    :additional-notes      (bling [:p
+                                   [:br]
+                                   [:br]
+                                   [:italic
+                                    (indented-str (:margin-inline-start callout-config)
+                                                  "No CSS will be returned without a valid @charset encoding.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -789,9 +836,42 @@
                                                                        "\n"
                                                                        "with no rules takes one or more names, separated by commas."))]])}})
 
+(def ^:private stripped-labels
+  "`:invalid` key -> how the stripped values are named in the warning footer,
+   in the order they are listed."
+  [[:top-level-keys    "keyframe entries"]
+   [:args              "args"]
+   [:rulesets          "rulesets"]
+   [:style-map-entries "style map entries"]
+   [:descriptors       "descriptors"]
+   [:feature-values    "@font-feature-values entries"]])
+
+(defn- invalid-args-footer
+  "The last line of an :invalid-args warning, or nil when there is nothing to
+   add. Names what was stripped. When nil was returned, a name or prelude
+   section already says why, so this only covers the case where there is no
+   such section."
+  [{:keys [invalid outcome]} name-k]
+  (case outcome
+    :stripped
+    (when-let [labels (seq (keep (fn [[k label]] (when (seq (get invalid k)) label))
+                                 stripped-labels))]
+      (str "Invalid "
+           (if (= 1 (count labels))
+             (first labels)
+             (str (str/join ", " (butlast labels)) " and " (last labels)))
+           " will be stripped."))
+
+    :nil-returned
+    (when-not name-k
+      "No CSS will be returned.")
+
+    nil))
+
 (defmethod report/render :invalid-args
   [{fq-fn-sym :fn
-    :keys     [form invalid]}]
+    :keys     [form invalid]
+    :as       report}]
   (let [margin-inline-start (:margin-inline-start callout-config)
         name-k              (some #(when (contains? invalid %) %)
                                   (keys invalid-name-section-opts))]
@@ -827,6 +907,13 @@
         :margin-inline-start   margin-inline-start})
 
       (invalid-values-section
+       {:coll                  (:rulesets invalid)
+        :label                 "Invalid rulesets:"
+        :examples-values-label "Each entry must satisfy:"
+        :humanized-examples    block-at-rule-ruleset-specs
+        :margin-inline-start   margin-inline-start})
+
+      (invalid-values-section
        {:coll                  (:args invalid)
         :label                 "Invalid args:"
         :examples-values-label "Each arg after the first must satisfy one of:"
@@ -837,12 +924,11 @@
        {:coll                (:style-map-entries invalid)
         :margin-inline-start margin-inline-start})
       [:br]
-      [:br]
-      [:p
-       (str (when display-emojis? "👻 ")
-            (if (:args invalid)
-              "Invalid args and invalids in the style map will be stripped."
-              "Invalids in the style map will be stripped."))]))))
+      (when-let [footer (invalid-args-footer report name-k)]
+        [:p
+         [:br]
+         [:br]
+         (str (when display-emojis? "👻 ") footer)])))))
 
 (defmethod report/render :schema-mismatch
   [{:keys [schema form invalid new-style-map]
@@ -912,6 +998,26 @@
       [:p (str/join "\n\n"
                     (map #(hifi % {:margin-inline-start margin-inline-start})
                          usage-forms))]))))
+
+(defmethod report/render :unordered-map
+  [{fq-fn-sym   :fn
+    entry-count :count
+    :keys       [form]}]
+  (let [margin-inline-start (:margin-inline-start callout-config)]
+    (callout
+     callout-config
+     (bling
+      [:p.italic "Rules may be out of order in " (hifi fq-fn-sym)]
+      [:p (hifi form {:margin-inline-start margin-inline-start})]
+      [:p
+       [:br]
+       [:br]
+       (str "This map of rulesets has " entry-count " entries, so it is a hash map,"
+            "\n"
+            "which does not keep insertion order. Rule order is cascade order.")
+       [:br]
+       [:br]
+       "Use an array-map, or split the rules over several maps."]))))
 
 (defmethod report/render :unknown-breakpoint
   [{:keys [breakpoint known]}]
@@ -1681,7 +1787,55 @@
 ;; -----------------------------------------------------------------------------
 
 
+(defn- statement-at-rule*
+  "Shared implementation of the statement at-rule fns, such as `at-import`,
+   which take a single prelude and no block. See `at-keyframes` for `opts`.
+
+   An invalid prelude is reported and nil is returned.
+
+   Config:
+   - `:sym`            The public fn symbol, e.g. 'at-import.
+   - `:prelude-kind`   The key under `:invalid` for an invalid prelude.
+   - `:prelude-valid?` Fn of the prelude.
+   - `:prelude-fn`     Optional fn of a valid prelude, returns the prelude to
+                       serialize, e.g. to add double quotes."
+  [{:keys [sym prelude-kind prelude-valid? prelude-fn]}
+   prelude
+   {:keys [form fq-fn-sym]}]
+  (let [form (or form (list sym prelude))]
+    (if (prelude-valid? prelude)
+      (str "@" (subs (name sym) 3) " "
+           (cond-> prelude prelude-fn prelude-fn)
+           ";")
+      (when validate?
+        (report/report!
+         (with-location
+          {:jcss.report/type  :invalid-args
+           :jcss.report/level :warning
+           :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
+           :form              form
+           :invalid           {prelude-kind [prelude]}
+           :outcome           :nil-returned}
+          form))))))
+
+(def ^:private at-import-config
+  {:sym            'at-import
+   :prelude-kind   :import-prelude
+   :prelude-valid? (m/validator ::schemas/import-prelude)})
+
+(defn- at-import*
+  "Implementation of `at-import`. See `statement-at-rule*`."
+  [prelude opts]
+  (statement-at-rule* at-import-config prelude opts))
+
 (defn ^:public at-import
+  "Returns a serialized @import at-rule.
+
+   [s]
+   `s` starts with a quoted url or a url() call. It may be followed by a
+   layer, a supports condition, or a media query.
+
+   Returns nil, and reports, if `s` is invalid."
   {:examples [{:desc  "Import a stylesheet"
                :forms '[[(at-import "\"custom.css\"")
                          "@import \"custom.css\";"]]}
@@ -1690,27 +1844,71 @@
                          "@import \"fine-print.css\" print;"]]}
               {:desc  "With a cascade layer"
                :forms '[[(at-import "\"theme.css\" layer(utilities)")
-                         "@import \"theme.css\" layer(utilities);"]]}]}
-  ([s]
-   (str "@import " s ";")))
+                         "@import \"theme.css\" layer(utilities);"]]}
+              {:desc  "Import a stylesheet, dispatch from jcss.api/css"
+               :forms '[[(css "@import url(\"custom.css\")")
+                         "@import url(\"custom.css\");"]]}]}
+  [s]
+  (at-import* s nil))
 
+
+(def ^:private at-namespace-config
+  {:sym            'at-namespace
+   :prelude-kind   :namespace-prelude
+   :prelude-valid? (m/validator ::schemas/namespace-prelude)})
+
+(defn- at-namespace*
+  "Implementation of `at-namespace`. See `statement-at-rule*`."
+  [prelude opts]
+  (statement-at-rule* at-namespace-config prelude opts))
 
 (defn ^:public at-namespace
+  "Returns a serialized @namespace at-rule.
+
+   [s]
+   `s` is an optional prefix, then a quoted url or a url() call.
+
+   Returns nil, and reports, if `s` is invalid."
   {:examples [{:desc  "Default namespace"
                :forms '[[(at-namespace "url(http://www.w3.org/1999/xhtml)")
                          "@namespace url(http://www.w3.org/1999/xhtml);"]]}
               {:desc  "Prefixed namespace"
                :forms '[[(at-namespace "svg url(http://www.w3.org/2000/svg)")
+                         "@namespace svg url(http://www.w3.org/2000/svg);"]]}
+              {:desc  "Prefixed namespace, dispatch from jcss.api/css"
+               :forms '[[(css "@namespace svg url(http://www.w3.org/2000/svg)")
                          "@namespace svg url(http://www.w3.org/2000/svg);"]]}]}
-  ([s]
-   (str "@namespace " s ";")))
+  [s]
+  (at-namespace* s nil))
 
+
+(def ^:private at-charset-config
+  {:sym            'at-charset
+   :prelude-kind   :charset
+   :prelude-valid? (m/validator ::schemas/charset-name)
+   :prelude-fn     #(if (double-quoted-string %) % (str "\"" % "\""))})
+
+(defn- at-charset*
+  "Implementation of `at-charset`. See `statement-at-rule*`."
+  [prelude opts]
+  (statement-at-rule* at-charset-config prelude opts))
 
 (defn ^:public at-charset
+  "Returns a serialized @charset at-rule.
+
+   [s]
+   `s` is a character encoding name, such as \"utf-8\". It is wrapped in
+   double quotes if it is not already.
+
+   Returns nil, and reports, if `s` is invalid."
   {:examples [{:desc  "Declare character encoding"
-               :forms '[[(charset "utf-8")
-                         "utf-8"]]}]}
-  [s] s)
+               :forms '[[(at-charset "utf-8")
+                         "@charset \"utf-8\";"]]}
+              {:desc  "Declare character encoding, dispatch from jcss.api/css"
+               :forms '[[(css "@charset utf-8")
+                         "@charset \"utf-8\";"]]}]}
+  [s]
+  (at-charset* s nil))
 
 
 ;; -----------------------------------------------------------------------------
@@ -1723,34 +1921,59 @@
 (def ^:private css-selector-validator
   (m/validator ::schemas/css-selector))
 
+(defn- unordered-map?
+  "True if `m` is a hash map, which does not keep insertion order. Small
+   literal maps are array maps, which do."
+  [m]
+  #?(:clj  (instance? clojure.lang.PersistentHashMap m)
+     :cljs (instance? cljs.core/PersistentHashMap m)))
+
+(defn- cleaned-ruleset
+  "[sel m] with the invalid style map entries of `m` removed, plus the removed
+   entries, or nil if `sel` is not a selector or `m` is not a map."
+  [[sel m]]
+  (when (and (css-selector-validator sel) (map? m))
+    (let [{:keys [result evicted]} (with-invalid-style-map-entries-removed m)]
+      {:ruleset [(as-str sel) result]
+       :evicted evicted})))
+
 (defn- cleaned-block-at-rule-args
   "Sorts the args of a block at-rule into valid and invalid ones.
 
-   A string arg is kept as is. A [selector style-map] arg is kept with its
-   invalid style map entries removed. Any other arg is invalid.
+   A string arg is kept as is. A map arg is a map of selectors to style maps.
+   Its rulesets are kept in map order, with invalid style map entries removed.
+   A [selector style-map] arg is treated the same as a one-entry map. Any other
+   arg is invalid.
 
-   Returns {:args <valid args> :invalid-args <invalid args> :evicted <removed
-   style map entries as [k v] pairs>}."
+   Returns {:args <valid args> :invalid-args <invalid args> :rulesets <invalid
+   map entries> :evicted <removed style map entries as [k v] pairs>
+   :unordered <hash maps of rulesets, which may be out of order>}."
   [args]
   (reduce
    (fn [acc arg]
-     (cond
-       (string? arg)
-       (update acc :args conj arg)
+     (let [entries (cond (map? arg)    (seq arg)
+                         (and (vector? arg)
+                              (= 2 (count arg))
+                              (css-selector-validator (first arg)))
+                         [arg])]
+       (cond
+         (string? arg)
+         (update acc :args conj arg)
 
-       (and (vector? arg)
-            (= 2 (count arg))
-            (css-selector-validator (first arg))
-            (map? (second arg)))
-       (let [[sel m]                  arg
-             {:keys [result evicted]} (with-invalid-style-map-entries-removed m)]
-         (-> acc
-             (update :args conj [sel result])
-             (update :evicted into evicted)))
+         entries
+         (reduce (fn [acc entry]
+                   (if-let [{:keys [ruleset evicted]} (cleaned-ruleset entry)]
+                     (-> acc
+                         (update :args conj ruleset)
+                         (update :evicted into evicted))
+                     (update acc :rulesets conj (vec entry))))
+                 (cond-> acc
+                   (unordered-map? arg) (update :unordered conj arg))
+                 entries)
 
-       :else
-       (update acc :invalid-args conj arg)))
-   {:args [] :invalid-args [] :evicted []}
+         :else
+         (update acc :invalid-args conj arg))))
+   {:args [] :invalid-args [] :rulesets [] :evicted [] :unordered []}
    args))
 
 (defn- block-at-rule-str
@@ -1795,14 +2018,26 @@
         prelude-valid? (or no-prelude?
                            (boolean (prelude-valid? s statement?)))
 
-        {:keys [invalid-args evicted]
+        {:keys [invalid-args rulesets evicted unordered]
          valid-args :args}
         (cleaned-block-at-rule-args args)
 
         invalid        (cond-> {}
                          (not prelude-valid?) (assoc prelude-kind [s])
                          (seq invalid-args)   (assoc :args invalid-args)
+                         (seq rulesets)       (assoc :rulesets rulesets)
                          (seq evicted)        (assoc :style-map-entries evicted))]
+    (when (and validate? prelude-valid?)
+      (doseq [m unordered]
+        (report/report!
+         (with-location
+          {:jcss.report/type  :unordered-map
+           :jcss.report/level :warning
+           :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
+           :form              form
+           :count             (count m)
+           :outcome           :passed-through}
+          form))))
     (when (and validate? (seq invalid))
       (report/report!
        (with-location
@@ -1846,13 +2081,15 @@
    a layer name, or several separated by commas.
 
    [s & args]
-   A @layer block. `s` is a single layer name. Each arg is a string of CSS,
-   usually a call to `css`. Invalid args are reported and stripped.
+   A @layer block. `s` is a single layer name. Each arg is a map of selectors to style maps,
+   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
+   map order, then arg order. Invalid rulesets and style map entries are
+   reported and stripped.
 
    Returns nil, and reports, if the name is invalid."
   {:examples [{:desc  "Named layer with a rule"
                :forms '[[(at-layer "utilities"
-                                   (css ".padding-sm" {:padding "0.5rem"}))
+                                   {".padding-sm" {:padding "0.5rem"}})
                          "@layer utilities {
                            .padding-sm {
                              padding: 0.5rem;
@@ -1860,8 +2097,8 @@
                          }"]]}
               {:desc  "Named layer with multiple rules"
                :forms '[[(at-layer "base"
-                                   (css "h1" {:font-size "2rem"})
-                                   (css "p" {:line-height "1.5"}))
+                                   {"h1" {:font-size "2rem"}
+                                    "p" {:line-height "1.5"}})
                          "@layer base {
                            h1 {
                              font-size: 2rem;
@@ -1872,7 +2109,7 @@
                          }"]]}
               {:desc  "Nested layer name"
                :forms '[[(at-layer "framework.layout"
-                                   (css ".grid" {:display :grid}))
+                                   {".grid" {:display :grid}})
                          "@layer framework.layout {
                            .grid {
                              display: grid;
@@ -1883,7 +2120,7 @@
                          "@layer reset, base, utilities;"]]}
               {:desc  "Named layer with a rule, dispatch from jcss.api/css"
                :forms '[[(css "@layer utilities"
-                              (css ".padding-sm" {:padding "0.5rem"}))
+                              {".padding-sm" {:padding "0.5rem"}})
                          "@layer utilities {
                            .padding-sm {
                              padding: 0.5rem;
@@ -1909,14 +2146,16 @@
   "Returns a serialized @media at-rule.
 
    [s & args]
-   `s` is a media query, such as \"print\" or \"(min-width: 768px)\". Each arg
-   is a string of CSS, usually a call to `css`. Invalid args are reported and
-   stripped.
+   `s` is a media query, such as \"print\" or \"(min-width: 768px)\".
+   Each arg is a map of selectors to style maps,
+   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
+   map order, then arg order. Invalid rulesets and style map entries are
+   reported and stripped.
 
    Returns nil, and reports, if the media query is invalid."
   {:examples [{:desc  "With a min-width media query"
                :forms '[[(at-media "(min-width: 768px)"
-                                   (css ".container" {:max-width "720px"}))
+                                   {".container" {:max-width "720px"}})
                          "@media (min-width: 768px) {
                            .container {
                              max-width: 720px;
@@ -1924,7 +2163,7 @@
                          }"]]}
               {:desc  "With a print media type"
                :forms '[[(at-media "print"
-                                   (css "body" {:font-size "10pt"}))
+                                   {"body" {:font-size "10pt"}})
                          "@media print {
                            body {
                              font-size: 10pt;
@@ -1932,7 +2171,7 @@
                          }"]]}
               {:desc  "With prefers-color-scheme"
                :forms '[[(at-media "(prefers-color-scheme: dark)"
-                                   (css ":root" {:--bg "#1a1a1a" :--text "white"}))
+                                   {":root" {:--bg "#1a1a1a" :--text "white"}})
                          "@media (prefers-color-scheme: dark) {
                            :root {
                              --bg: #1a1a1a;
@@ -1941,8 +2180,8 @@
                          }"]]}
               {:desc  "With multiple rules"
                :forms '[[(at-media "screen and (max-width: 600px)"
-                                   (css "h1" {:font-size "1.5rem"})
-                                   (css "p" {:margin 0}))
+                                   {"h1" {:font-size "1.5rem"}
+                                    "p" {:margin 0}})
                          "@media screen and (max-width: 600px) {
                            h1 {
                              font-size: 1.5rem;
@@ -1953,7 +2192,7 @@
                          }"]]}
               {:desc  "With a min-width media query, dispatch from jcss.api/css"
                :forms '[[(css "@media (min-width: 768px)"
-                              (css ".container" {:max-width "720px"}))
+                              {".container" {:max-width "720px"}})
                          "@media (min-width: 768px) {
                            .container {
                              max-width: 720px;
@@ -1980,14 +2219,16 @@
   "Returns a serialized @supports at-rule.
 
    [s & args]
-   `s` is a supports condition, such as \"(display: flex)\". Each arg is a
-   string of CSS, usually a call to `css`. Invalid args are reported and
-   stripped.
+   `s` is a supports condition, such as \"(display: flex)\".
+   Each arg is a map of selectors to style maps,
+   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
+   map order, then arg order. Invalid rulesets and style map entries are
+   reported and stripped.
 
    Returns nil, and reports, if the condition is invalid."
   {:examples [{:desc  "Basic property support check"
                :forms '[[(at-supports "(display: flex)"
-                                      (css ".flex-container" {:display "flex"}))
+                                      {".flex-container" {:display "flex"}})
                          "@supports (display: flex) {
                            .flex-container {
                              display: flex;
@@ -1995,7 +2236,7 @@
                          }"]]}
               {:desc  "With the not operator"
                :forms '[[(at-supports "not (display: grid)"
-                                      (css ".layout" {:display "flex"}))
+                                      {".layout" {:display "flex"}})
                          "@supports not (display: grid) {
                            .layout {
                              display: flex;
@@ -2003,7 +2244,7 @@
                          }"]]}
               {:desc  "With combined conditions"
                :forms '[[(at-supports "(display: table-cell) and (display: list-item)"
-                                      (css ".cell" {:display "table-cell"}))
+                                      {".cell" {:display "table-cell"}})
                          "@supports (display: table-cell) and (display: list-item) {
                            .cell {
                              display: table-cell;
@@ -2011,7 +2252,7 @@
                          }"]]}
               {:desc  "With a selector() function"
                :forms '[[(at-supports "selector(:has(a))"
-                                      (css ".card" {:display "grid"}))
+                                      {".card" {:display "grid"}})
                          "@supports selector(:has(a)) {
                            .card {
                              display: grid;
@@ -2019,7 +2260,7 @@
                          }"]]}
               {:desc  "Basic property support check, dispatch from jcss.api/css"
                :forms '[[(css "@supports (display: flex)"
-                              (css ".flex-container" {:display "flex"}))
+                              {".flex-container" {:display "flex"}})
                          "@supports (display: flex) {
                            .flex-container {
                              display: flex;
@@ -2047,13 +2288,16 @@
 
    [s & args]
    `s` is a container query, with an optional container name before it, such
-   as \"(width > 400px)\" or \"sidebar (width > 400px)\". Each arg is a string
-   of CSS, usually a call to `css`. Invalid args are reported and stripped.
+   as \"(width > 400px)\" or \"sidebar (width > 400px)\".
+   Each arg is a map of selectors to style maps,
+   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
+   map order, then arg order. Invalid rulesets and style map entries are
+   reported and stripped.
 
    Returns nil, and reports, if the container query is invalid."
   {:examples [{:desc  "With a <size-query>"
                :forms '[[(at-container "(width > 400px)"
-                                       (css "h2" {:font-size "1.5em"}))
+                                       {"h2" {:font-size "1.5em"}})
                          "@container (width > 400px) {
                            h2 {
                              font-size: 1.5em;
@@ -2061,7 +2305,7 @@
                          }"]]}
               {:desc  "With an optional <container-name>"
                :forms '[[(at-container "tall (height > 30rem)"
-                                       (css "p" {:line-height 1.6}))
+                                       {"p" {:line-height 1.6}})
                          "@container tall (height > 30rem) {
                            p {
                              line-height: 1.6;
@@ -2069,7 +2313,7 @@
                          }"]]}
               {:desc  "With a style query"
                :forms '[[(at-container "card style(--responsive: true)"
-                                       (css ".title" {:font-size "2rem"}))
+                                       {".title" {:font-size "2rem"}})
                          "@container card style(--responsive: true) {
                            .title {
                              font-size: 2rem;
@@ -2077,7 +2321,7 @@
                          }"]]}
               {:desc  "With a <size-query>, dispatch from jcss.api/css"
                :forms '[[(css "@container (width > 400px)"
-                              (css "h2" {:font-size "1.5em"}))
+                              {"h2" {:font-size "1.5em"}})
                          "@container (width > 400px) {
                            h2 {
                              font-size: 1.5em;
@@ -2608,14 +2852,17 @@
 
    [s & args]
    `s` is a scope root in parentheses, with an optional scope limit, such as
-   \"(.card)\" or \"(.card) to (.content)\". Each arg is a string of CSS,
-   usually a call to `css`. Invalid args are reported and stripped.
+   \"(.card)\" or \"(.card) to (.content)\".
+   Each arg is a map of selectors to style maps,
+   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
+   map order, then arg order. Invalid rulesets and style map entries are
+   reported and stripped.
 
    Returns nil, and reports, if the prelude is invalid."
   {:examples [{:desc  "Basic scope with a root selector"
                :forms '[[(at-scope "(.article-body)"
-                                   (css "img" {:border           "5px solid black"
-                                               :background-color "goldenrod"}))
+                                   {"img" {:border           "5px solid black"
+                                           :background-color "goldenrod"}})
                          "@scope (.article-body) {
                            img {
                              background-color: goldenrod;
@@ -2624,7 +2871,7 @@
                          }"]]}
               {:desc  "Donut scope with root and limit"
                :forms '[[(at-scope "(.article-body) to (figure)"
-                                   (css "img" {:border "5px solid black"}))
+                                   {"img" {:border "5px solid black"}})
                          "@scope (.article-body) to (figure) {
                            img {
                              border: 5px solid black;
@@ -2632,8 +2879,8 @@
                          }"]]}
               {:desc  "Using the :scope pseudo-class"
                :forms '[[(at-scope "(.feature)"
-                                   (css ":scope" {:background "rebeccapurple"
-                                                  :color      "antiquewhite"}))
+                                   {":scope" {:background "rebeccapurple"
+                                              :color      "antiquewhite"}})
                          "@scope (.feature) {
                            :scope {
                              background: rebeccapurple;
@@ -2642,7 +2889,7 @@
                          }"]]}
               {:desc  "Basic scope with a root selector, dispatch from jcss.api/css"
                :forms '[[(css "@scope (.card)"
-                              (css "img" {:border "1px solid black"}))
+                              {"img" {:border "1px solid black"}})
                          "@scope (.card) {
                            img {
                              border: 1px solid black;
@@ -2679,11 +2926,13 @@
   "Returns a serialized @starting-style at-rule.
 
    [& args]
-   Each arg is a string of CSS, usually a call to `css`. Invalid args are
+   Each arg is a map of selectors to style maps,
+   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
+   map order, then arg order. Invalid rulesets and style map entries are
    reported and stripped."
   {:examples [{:desc  "Set starting values for a transition on first render"
                :forms '[[(at-starting-style
-                          (css "#target" {:background-color "transparent"}))
+                          {"#target" {:background-color "transparent"}})
                          "@starting-style {
                            #target {
                              background-color: transparent;
@@ -2691,8 +2940,8 @@
                          }"]]}
               {:desc  "Animate a popover on open"
                :forms '[[(at-starting-style
-                          (css "[popover]:popover-open" {:opacity   "0"
-                                                         :transform "scaleX(0)"}))
+                          {"[popover]:popover-open" {:opacity   "0"
+                                                     :transform "scaleX(0)"}})
                          "@starting-style {
                            [popover]:popover-open {
                              opacity: 0;
@@ -2701,7 +2950,7 @@
                          }"]]}
               {:desc  "Set starting values, dispatch from jcss.api/css"
                :forms '[[(css "@starting-style"
-                              (css "#target" {:background-color "transparent"}))
+                              {"#target" {:background-color "transparent"}})
                          "@starting-style {
                            #target {
                              background-color: transparent;
@@ -2899,6 +3148,18 @@
                             :arity   1
                             :impl    at-font-feature-values*
                             :var     #'at-font-feature-values}
+   'at-import    {:schemas :any
+                  :arity   0
+                  :impl    (fn [prelude _ opts] (at-import* prelude opts))
+                  :var     #'at-import}
+   'at-namespace {:schemas :any
+                  :arity   0
+                  :impl    (fn [prelude _ opts] (at-namespace* prelude opts))
+                  :var     #'at-namespace}
+   'at-charset   {:schemas :any
+                  :arity   0
+                  :impl    (fn [prelude _ opts] (at-charset* prelude opts))
+                  :var     #'at-charset}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args

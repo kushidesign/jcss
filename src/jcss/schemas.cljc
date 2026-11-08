@@ -265,6 +265,38 @@
        (contains? font-feature-value-block-names k)
        (map? v)))
 
+(def ^:private quoted-string-or-url-re-base
+  "A double or single quoted string, or a url() call."
+  "(?:\"[^\"]*\"|'[^']*'|url\\([^)]*\\))")
+
+(defn import-prelude?
+  "Loose check for an @import prelude, e.g. \"\\\"theme.css\\\" layer(base)\".
+   Starts with a quoted string or a url() call, which may be followed by a
+   layer, a supports condition, or a media query."
+  [s]
+  (and (loose-prelude? s)
+       (not (str/includes? s ";"))
+       (boolean (re-find (re-pattern (str "^\\s*" quoted-string-or-url-re-base))
+                         s))))
+
+(defn namespace-prelude?
+  "An @namespace prelude, e.g. \"svg url(http://www.w3.org/2000/svg)\". An
+   optional prefix, then a quoted string or a url() call."
+  [s]
+  (and (string? s)
+       (boolean (re-find (re-pattern (str "^\\s*(?:" css-identifier-name-re-base "\\s+)?"
+                                          quoted-string-or-url-re-base
+                                          "\\s*$"))
+                         s))))
+
+(defn charset-name?
+  "A character encoding name, e.g. \"utf-8\", with or without double
+   quotes."
+  [s]
+  (and (string? s)
+       (boolean (re-find #"^\"?[A-Za-z0-9._:-]+\"?$" s))
+       (= (str/starts-with? s "\"") (str/ends-with? s "\""))))
+
 (def ^:private reserved-counter-style-names
   #{"none" "decimal" "disc" "square" "circle" "disclosure-open"
     "disclosure-closed" "inherit" "initial" "unset" "revert" "revert-layer"
@@ -723,6 +755,29 @@
             :examples [[:font-display :swap]]}
        #(contains? #{:font-display "font-display"} (first %))]]
 
+     ::import-prelude
+     [:fn {:desc     (str "A string that starts with a quoted url or a url()"
+                          " call. It may be followed by a layer, a supports"
+                          " condition, or a media query.")
+           :examples ["\"theme.css\""
+                      "url(\"theme.css\")"
+                      "\"print.css\" print"
+                      "\"theme.css\" layer(utilities)"]}
+      import-prelude?]
+
+     ::namespace-prelude
+     [:fn {:desc     (str "A string with an optional prefix, then a quoted"
+                          " url or a url() call.")
+           :examples ["url(http://www.w3.org/1999/xhtml)"
+                      "svg url(http://www.w3.org/2000/svg)"]}
+      namespace-prelude?]
+
+     ::charset-name
+     [:fn {:desc     (str "A string with a character encoding name, with or"
+                          " without double quotes.")
+           :examples ["utf-8" "\"utf-8\"" "iso-8859-15"]}
+      charset-name?]
+
      ::counter-style-name
      [:fn {:desc     (str "A string with a valid CSS identifier name."
                           "\n"
@@ -749,6 +804,11 @@
      ;; An arg to a block at-rule fn such as `at-layer`, after the prelude.
      ::block-at-rule-arg
      [:or
+      [:fn {:desc     (str "A map of CSS selectors to style maps. The rules are"
+                           " serialized in map order.")
+            :examples [{".foo" {:color :red}
+                        "h1"   {:font-size :2rem}}]}
+       map?]
       [:fn {:desc     "A string of CSS, such as the return value of `css` or another at-rule fn"
             :examples ['(css ".foo" {:color :red})
                        '(at-media "print" (css "body" {:font-size :10pt}))]}
@@ -756,6 +816,13 @@
       ;; Still accepted, but not shown in warnings, so warnings only suggest
       ;; calls to `css`.
       [:fn #(m/validate ::css-rule-tuple % {:registry registry})]]
+
+     ;; An entry in a map arg to a block at-rule fn.
+     ::block-at-rule-ruleset
+     [:fn {:desc     "A CSS selector and a style map"
+           :examples [[".foo" {:color :red}]
+                      ["#target" {:background-color :transparent}]]}
+      #(m/validate ::css-rule-tuple (vec %) {:registry registry})]
 
      ::block-at-rule
      [:cat
