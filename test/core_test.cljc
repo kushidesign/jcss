@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -475,6 +475,7 @@
    'at-font-face at-font-face
    'at-counter-style at-counter-style
    'at-page      at-page
+   'at-property  at-property
    'css          css})
 
 (defn- eval-example-form
@@ -520,6 +521,7 @@
 ;; bb reports at-font-face
 ;; bb reports at-counter-style
 ;; bb reports at-page
+;; bb reports at-property
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1386,6 +1388,89 @@
                 (at-page 42)
                 (css "@page :nope" {:size "A4"})
                 (css "@page")))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-property-test
+  (check-examples #'at-property)
+
+  (testing "at-property, string values and an already quoted syntax"
+    (is (= (at-property "--x" {:syntax "\"<length>\"" :inherits "true" :initial-value :0px})
+           "@property --x {\n  inherits: true;\n  initial-value: 0px;\n  syntax: \"<length>\";\n}")))
+
+  (testing "invalid-args, at-property, name has no leading dashes"
+    (is (= (capture (at-property "my-color" {:syntax "<color>" :inherits false}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-property
+               :form (at-property "my-color" {:syntax "<color>" :inherits false})
+               :invalid {:property-name ["my-color"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-property, name has one leading dash"
+    (is (= (capture (at-property "-my-color" {:syntax "<color>" :inherits false}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-property
+               :form (at-property "-my-color" {:syntax "<color>" :inherits false})
+               :invalid {:property-name ["-my-color"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-property, name is a keyword"
+    (is (= (capture (at-property :--my-color {:syntax "<color>" :inherits false}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-property
+               :form (at-property :--my-color {:syntax "<color>" :inherits false})
+               :invalid {:property-name [:--my-color]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-property, bad descriptor"
+    (is (= (capture (at-property "--x" {:syntax "<color>" :c:p :red}))
+           '{:result "@property --x {\n  syntax: \"<color>\";\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-property
+               :form (at-property "--x" {:syntax "<color>" :c:p :red})
+               :invalid {:descriptors [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-property, arg is not a map"
+    (is (= (capture (at-property "--x" 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-property
+               :form (at-property "--x" 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-property, dispatch from css, no name"
+    (is (= (capture (css "@property" {:syntax "<color>"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@property" {:syntax "<color>"})
+               :invalid {:property-name [nil]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-property, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-property "my-color" {:syntax "<color>"})
+                (at-property "--x" {:c:p :red})
+                (at-property "--x" 42)
+                (css "@property" {:syntax "<color>"})))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

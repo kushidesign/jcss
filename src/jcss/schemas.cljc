@@ -226,6 +226,12 @@
        ;; Not just a comma
        (not (re-find #"^\s*,|,\s*$" s))))
 
+(defn custom-property-name?
+  "A custom property name, e.g. \"--my-color\"."
+  [s]
+  (and (string? s)
+       (boolean (re-find (re-pattern-be css-var-prop-re-base) s))))
+
 (def ^:private reserved-counter-style-names
   #{"none" "decimal" "disc" "square" "circle" "disclosure-open"
     "disclosure-closed" "inherit" "initial" "unset" "revert" "revert-layer"
@@ -648,6 +654,14 @@
                           " or :blank.")
            :examples [":first" "wide" "wide:left" ":left, :right"]}
       page-selector-list?]
+
+     ::custom-property-name
+     [:fn {:desc     (str "A string with a custom property name, which starts"
+                          " with two dashes."
+                          "\n"
+                          "- Satisfies: " (re-pattern-be css-var-prop-re-base))
+           :examples ["--my-color" "--gap-size"]}
+      custom-property-name?]
 
      ::counter-style-name
      [:fn {:desc     (str "A string with a valid CSS identifier name."

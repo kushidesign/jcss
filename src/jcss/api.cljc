@@ -347,6 +347,11 @@
    for display"
   (humanized-schema-properties-collection ::schemas/page-selector-list))
 
+(def custom-property-name-specs
+  "All the relevant subforms within the custom-property-name schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/custom-property-name))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -728,6 +733,15 @@
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
                                                                   "No CSS will be returned without a valid @page selector.")]])}
+   :property-name  {:label                 "Invalid @property name:"
+                    :examples-values-label "A @property name must satisfy:"
+                    :humanized-examples    custom-property-name-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @property name.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -2165,15 +2179,25 @@
                          (boolean (prelude-valid? prelude)))
         m              (first args)
         args-valid?    (and (= 1 (count args)) (map? m))
-        evicted        (when args-valid?
-                         (filterv #(not (descriptor-validator (vec %))) m))
+        ;; Values are validated after `value-fn`, so it can turn a value
+        ;; into valid css, e.g. `false` -> "false". Evicted entries keep the
+        ;; value the user passed.
+        {:keys [prepared evicted]}
+        (when args-valid?
+          (reduce-kv (fn [acc k v]
+                       (let [v2 (cond->> v value-fn (value-fn k))]
+                         (if (descriptor-validator [k v2])
+                           (update acc :prepared assoc k v2)
+                           (update acc :evicted conj [k v]))))
+                     {:prepared {} :evicted []}
+                     m))
         invalid        (cond-> {}
                          (not prelude-valid?) (assoc (if no-prelude?
                                                        :prelude
                                                        prelude-kind)
                                                      [prelude])
                          (not args-valid?)    (assoc :args (vec args))
-                         (seq evicted)        (assoc :descriptors (mapv vec evicted)))
+                         (seq evicted)        (assoc :descriptors evicted))
         ok?            (and prelude-valid? args-valid?)]
     (when (and validate? (seq invalid))
       (report/report!
@@ -2189,13 +2213,7 @@
       (str "@" (subs (name sym) 3)
            (some->> prelude (str " "))
            " "
-           (css-block*
-            (reduce-kv (fn [acc k v]
-                         (if (some #(= [k v] (vec %)) evicted)
-                           acc
-                           (assoc acc k (cond->> v value-fn (value-fn k)))))
-                       {}
-                       m))))))
+           (css-block* prepared)))))
 
 (def ^:private at-font-face-config
   {:sym         'at-font-face
@@ -2363,43 +2381,78 @@
    (at-page* s [m] nil)))
 
 
-(defn- wrap-property-syntax [k v]
-  (if (and (contains? #{"syntax" :syntax} k)
-           (string? v)
-           (not (double-quoted-string v)))
+(defn- property-descriptor-value
+  "Wraps a `:syntax` string in double quotes, and turns a boolean into a
+   string, e.g. `:inherits false` -> \"false\"."
+  [k v]
+  (cond
+    (and (contains? #{"syntax" :syntax} k)
+         (string? v)
+         (not (double-quoted-string v)))
     (str "\"" v "\"")
+
+    (boolean? v)
+    (str v)
+
+    :else
     v))
 
+(def ^:private custom-property-name-validator
+  (m/validator ::schemas/custom-property-name))
+
+(def ^:private at-property-config
+  {:sym            'at-property
+   :prelude-kind   :property-name
+   :prelude-valid? custom-property-name-validator
+   :value-fn       property-descriptor-value})
+
+(defn- at-property*
+  "Implementation of `at-property`. See `descriptor-at-rule*`."
+  [prelude args opts]
+  (descriptor-at-rule* at-property-config prelude args opts))
+
 (defn ^:public at-property
+  "Returns a serialized @property at-rule.
+
+   [s m]
+   `s` is a custom property name, such as \"--my-color\". `m` is a map of
+   descriptors: `:syntax`, `:inherits`, and `:initial-value`. A `:syntax`
+   string is wrapped in double quotes, and `:inherits` may be a boolean.
+   Invalid descriptors are reported and stripped.
+
+   Returns nil, and reports, if the name is invalid or `m` is not a map."
   {:examples [{:desc  "Custom color property"
                :forms '[[(at-property "--my-color"
                                       {:syntax        "<color>"
-                                       :inherits      "false"
+                                       :inherits      false
                                        :initial-value "rebeccapurple"})
                          "@property --my-color {
-                           syntax: \"<color>\";
                            inherits: false;
                            initial-value: rebeccapurple;
+                           syntax: \"<color>\";
                          }"]]}
               {:desc  "Custom length property"
                :forms '[[(at-property "--my-width"
                                       {:syntax        "<length>"
-                                       :inherits      "true"
+                                       :inherits      true
                                        :initial-value "0px"})
                          "@property --my-width {
-                           syntax: \"<length>\";
                            inherits: true;
                            initial-value: 0px;
+                           syntax: \"<length>\";
+                         }"]]}
+              {:desc  "Custom color property, dispatch from jcss.api/css"
+               :forms '[[(css "@property --my-color"
+                              {:syntax        "<color>"
+                               :inherits      false
+                               :initial-value "rebeccapurple"})
+                         "@property --my-color {
+                           inherits: false;
+                           initial-value: rebeccapurple;
+                           syntax: \"<color>\";
                          }"]]}]}
   [s m]
-  (str "@property " s " "
-       (ruleset* nil
-                 (reduce-kv
-                  (fn [acc k v]
-                    (assoc acc k (wrap-property-syntax k v)))
-                  {}
-                  m)
-                 nil)))
+  (at-property* s [m] nil))
 
 
 (defn ^:public at-position-try
@@ -2650,6 +2703,10 @@
                   :arity   1
                   :impl    at-page*
                   :var     #'at-page}
+   'at-property  {:schemas :any
+                  :arity   1
+                  :impl    at-property*
+                  :var     #'at-property}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args

@@ -18,7 +18,7 @@ decisions, and known gaps.
 | `at-font-feature-values` | no                  | no             | none                  |
 | `at-counter-style`       | yes                 | yes            | `at-counter-style-test` |
 | `at-page`                | yes                 | yes            | `at-page-test`        |
-| `at-property`            | no                  | no             | none                  |
+| `at-property`            | yes                 | yes            | `at-property-test`    |
 | `at-position-try`        | no                  | no             | none                  |
 | `at-view-transition`     | no                  | no             | none                  |
 | `at-import`              | no                  | no             | none                  |
@@ -49,8 +49,8 @@ decisions, and known gaps.
   skips the loose and strict schemas for it.
 - A block at-rule with no rules returns an empty block, e.g.
   `(at-media "print")` returns `@media print {\n}`. Not reported.
-- Descriptor at-rules (`at-font-face`, `at-counter-style`, `at-page` so far)
-  share `descriptor-at-rule*`. They take an optional prelude and a single map
+- Descriptor at-rules (`at-font-face`, `at-counter-style`, `at-page`,
+  `at-property` so far) share `descriptor-at-rule*`. They take an optional prelude and a single map
   of descriptors. Each descriptor must be a plain property and value, no
   nesting. Invalid descriptors are stripped and reported under
   `:descriptors`. Args that are not a single map return nil.
@@ -60,6 +60,12 @@ decisions, and known gaps.
 - A `@page` selector is optional. Each comma-separated selector is an
   optional page name followed by any of `:left`, `:right`, `:first`, or
   `:blank`.
+- A descriptor value is checked after the at-rule's `:value-fn` runs, so the
+  fn can turn a value into valid CSS first. A stripped descriptor is reported
+  with the value the user passed.
+- A `@property` name must be a custom property name, e.g. `"--my-color"`. A
+  `:syntax` string is wrapped in double quotes, and a boolean such as
+  `:inherits false` becomes `"false"`.
 - `at-counter-style` uses string values as is, unlike `at-font-face`, which
   adds double quotes. Users quote `symbols` and `suffix` themselves.
 - `at-rule-impls` entries with `:schemas :any` can set `:arity`. Through
@@ -74,6 +80,9 @@ decisions, and known gaps.
 - **Required descriptors in `at-font-face`.** `@font-face` needs
   `font-family` and `src` to do anything. We could report when either is
   missing. Currently not checked.
+- **Required descriptors in `at-property`.** `@property` needs `syntax` and
+  `inherits`, and `initial-value` unless the syntax is `"*"`. Browsers ignore
+  the rule without them. Currently not checked.
 - **Margin boxes in `at-page`.** `@page` can nest margin at-rules such as
   `@top-center { content: "Title"; }`. A nested map like
   `{"@top-center" {:content "\"Title\""}}` is currently reported as an invalid
@@ -94,8 +103,8 @@ decisions, and known gaps.
   element) is not supported by `at-scope`.
 - `at-charset` returns its arg unchanged, and its example calls `charset`.
 - `at-font-feature-values` calls `ruleset*` with the map in the opts position.
-- The descriptor at-rules not done yet (
-  `at-property`, `at-position-try`, `at-view-transition`) call
-  `(ruleset* nil m nil)`. Every call, even a valid one, reports a bogus
-  `jcss.api/rule` warning about an empty selector, and the output has a double
-  space, e.g. `@page  {`. Their names are not checked.
+- The descriptor at-rules not done yet (`at-position-try`,
+  `at-view-transition`) call `(ruleset* nil m nil)`. Every call, even a valid
+  one, reports a bogus `jcss.api/rule` warning about an empty selector, and
+  the output has a double space, e.g. `@page  {`. Their names are not
+  checked.

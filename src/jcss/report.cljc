@@ -97,6 +97,7 @@
    [:scope-prelude {:optional true} [:vector any?]]
    [:counter-style-name {:optional true} [:vector any?]]
    [:page-selector {:optional true} [:vector any?]]
+   [:property-name {:optional true} [:vector any?]]
    [:args {:optional true} [:vector any?]]
    [:descriptors {:optional true} [:vector [:tuple any? any?]]]
    [:prelude {:optional true} [:vector any?]]
