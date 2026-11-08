@@ -159,12 +159,11 @@
 
 ;; Forward declaration so :fn lambdas below can close over the var and
 ;; dereference it at validation time (after the def completes).
-(declare registry)
+(declare registry valid?)
 
 (defn valid-style-map? [m]
   (every? (fn [entry]
-            (m/validate ::style-map2-entry (vec entry)
-                        {:registry registry}))
+            (valid? ::style-map2-entry (vec entry)))
           m))
 
 (defn keyframe-percentage-re-find [x]
@@ -172,8 +171,8 @@
 
 (defn timeline-range-name+percentage [s]
             (when-let [[nm pct] (split-pair-on-space s)]
-              (and (m/validate ::timeline-range-name nm)
-                   (m/validate ::keyframe-percentage pct))))
+              (and (valid? ::timeline-range-name nm)
+                   (valid? ::keyframe-percentage pct))))
 
 (defn valid-at-rule [s]
   (let [s (name s)]
@@ -440,8 +439,8 @@
 
      ::vector-containing-css-value-vectors
      [:and [:fn vector?]
-      [:fn #(some (fn [v] (m/validate ::css-value-vector v {:registry registry})) %)]
-      [:fn #(every? (fn [v] (m/validate ::css-value-base v {:registry registry})) %)]]
+      [:fn #(some (fn [v] (valid? ::css-value-vector v)) %)]
+      [:fn #(every? (fn [v] (valid? ::css-value-base v)) %)]]
 
      ::css-value
      [:or
@@ -482,7 +481,7 @@
      ;; Not allowed: "&p" (type selector glued to `&`)
      ::css-prop-stack
      [:and ::s|kw
-      [:fn #(if (m/validate ::breakpoint % {:registry registry})
+      [:fn #(if (valid? ::breakpoint %)
               true
               (not (qualified-keyword? %)))]
       [:fn #(and (or (str/includes? (name %) "&")
@@ -491,7 +490,7 @@
       [:fn #(not (re-find nesting-selector-glued-to-ident-re
                           ;; ignore attribute selector contents
                           (str/replace (name %) #"\[[^\]]*\]" "[]")))]
-      [:fn #(not (m/validate ::bare-pseudo-class % {:registry registry}))]]
+      [:fn #(not (valid? ::bare-pseudo-class %))]]
 
      ::css-prop-for-style-attribute
      [:and ::s|kw
@@ -822,7 +821,7 @@
       [:fn {:desc     "A CSS selector and a style map, as a two-element vector"
             :examples [[".foo" {:color :red}]
                        ["h1" {:font-size :2rem}]]}
-       #(m/validate ::css-rule-tuple % {:registry registry})]
+       #(valid? ::css-rule-tuple %)]
       [:fn {:desc     "A string of CSS, such as the return value of `css` or another at-rule fn"
             :examples ['(css ".foo" {:color :red})
                        '(at-media "print" (css "body" {:font-size :10pt}))]}
@@ -833,7 +832,7 @@
      [:fn {:desc     "A CSS selector and a style map"
            :examples [[".foo" {:color :red}]
                       ["#target" {:background-color :transparent}]]}
-      #(m/validate ::css-rule-tuple (vec %) {:registry registry})]
+      #(valid? ::css-rule-tuple (vec %))]
 
      ::block-at-rule
      [:cat
@@ -942,10 +941,19 @@
 ;; # Validation Helpers
 ;; -----------------------------------------------------------------------------
 
+;; m/validate and m/parse build the schema and compile a validator or parser
+;; on every call. These are on the hot path of css, so each one is compiled
+;; once per schema and reused.
+(def ^:private validator
+  (memoize (fn [schema] (m/validator schema {:registry registry}))))
+
+(def ^:private parser
+  (memoize (fn [schema] (m/parser schema {:registry registry}))))
+
 (defn valid?
   "Returns true if value satisfies schema (looked up in registry)."
   [schema value]
-  (m/validate schema value {:registry registry}))
+  ((validator schema) value))
 
 (defn explain
   "Returns explanation map for why value fails schema, or nil if valid."
@@ -973,19 +981,19 @@
 
 (defn parse
   [schema value]
-  (tags->vecs (m/parse schema value {:registry registry})))
+  (tags->vecs ((parser schema) value)))
 
 (defn conformed-args
   "Returns a map of {:conformed-args parsed-args :invalid-args invalid-args}.
   Partitions args into valid/invalid, then parses the valid portion.
   Mirrors the interface of jcss.specs/conformed-args."
   [args]
-  (let [all-valid?   (m/validate ::sx-args args {:registry registry})
+  (let [all-valid?   (valid? ::sx-args args)
         valid-args   (if all-valid? args
-                         (filter #(m/validate ::valid-sx-arg % {:registry registry}) args))
+                         (filter #(valid? ::valid-sx-arg %) args))
         invalid-args (when-not all-valid?
-                       (seq (remove #(m/validate ::valid-sx-arg % {:registry registry}) args)))
-        parsed       (m/parse ::sx-args valid-args {:registry registry})]
+                       (seq (remove #(valid? ::valid-sx-arg %) args)))
+        parsed       ((parser ::sx-args) valid-args)]
     {:conformed-args (tags->vecs parsed)
      :invalid-args   invalid-args}))
 

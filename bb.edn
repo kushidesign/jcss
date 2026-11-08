@@ -45,7 +45,10 @@
                                   (println "Skipped:" (frequencies skipped)))}
 
   bench:sample-1 {:doc  "Time JCSS against Garden on dev/sample_1. Run sample:1:garden first after changing sample 1."
-                  :task (clojure "-M:bench")}
+                  :task (clojure "-M:bench" "-m" "sample-1.bench")}
+
+  profile:sample-1 {:doc  "Profile JCSS on dev/sample_1 with clj-async-profiler. Writes a flamegraph and a summary."
+                    :task (clojure "-M:bench" "-m" "sample-1.profile")}
 
   test:jolt     {:doc  "Run tests in jolt"
                  :task (shell "jolt" "-M:test:jolt-test")} 

@@ -1,10 +1,10 @@
-<sub>Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support of the exploratory phase of work on this (within kushi) during the [2024 Q3 funding cycle](https://www.clojuriststogether.org/news/q3-2024-funding-announcement/#kushi-jeremiah-coyle).</sub> 
+<sub>Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support! An early phase of work (within kushi) was completed during the [2024 Q3 funding cycle](https://www.clojuriststogether.org/news/q3-2024-funding-announcement/#kushi-jeremiah-coyle).</sub> 
 
 <br>
 <br>
 
 <p align="left">
-  <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="128">
+  <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="88">
 </p>
 
 #

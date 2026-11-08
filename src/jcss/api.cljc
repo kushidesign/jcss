@@ -1096,8 +1096,15 @@
   "Like `str/split` on the single char `c`, but leaves any `c` inside a quoted
    string or parens alone, so \"url('data:...')\" stays in one piece."
   [s c]
-  (if-not (re-find #"[\"'(]" s)
+  (cond
+    ;; most values have no `c` at all
+    (not (str/index-of s c))
+    [s]
+
+    (not (re-find #"[\"'(]" s))
     (str/split s (re-pattern (str "\\" c)))
+
+    :else
     (loop [chars (seq s) depth 0 q nil cur [] out []]
       (if-let [[ch & more] chars]
         (cond
@@ -1703,7 +1710,7 @@
   (let [sel             (as-str sel)
         validation-form (list 'rule sel m)
         m               (if (or (not validate?)
-                                (m/validate ::schemas/ruleset validation-form))
+                                (schemas/valid? ::schemas/ruleset validation-form))
                           m
                           (cleaned-map
                            {:m              m
@@ -2506,9 +2513,9 @@
   ([s m {:keys [form fq-fn-sym]}]
    (let [validation-form (list 'at-keyframes s m)
          valid?          (or (not validate?)
-                             (m/validate ::schemas/at-keyframes validation-form))
+                             (schemas/valid? ::schemas/at-keyframes validation-form))
          name-valid?     (or valid?
-                             (m/validate ::schemas/at-keyframes-name s))
+                             (schemas/valid? ::schemas/at-keyframes-name s))
          m               (if valid?
                            m
                            (cleaned-map
@@ -3325,7 +3332,7 @@
 
 (defn- dispatch-at-rule [sel args]
   (let [user-form (apply list 'css sel args)
-        form      (when (m/validate ::schemas/at-rule-selector (as-str sel))
+        form      (when (schemas/valid? ::schemas/at-rule-selector (as-str sel))
                     (at-rule-form sel args))
         k         (some-> form schemas/css-args-schema-loose-parser :key)]
     (cond
@@ -3383,7 +3390,7 @@
    returns a serialized css block with no selector."
   [m]
   (css-block*
-   (if (or (not validate?) (m/validate ::schemas/style-map2 m))
+   (if (or (not validate?) (schemas/valid? ::schemas/style-map2 m))
      m
      (cleaned-map {:m         m
                    :form      (list 'css m)
