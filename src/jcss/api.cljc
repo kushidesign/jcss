@@ -342,6 +342,11 @@
    for display"
   (humanized-schema-properties-collection ::schemas/counter-style-name))
 
+(def page-selector-specs
+  "All the relevant subforms within the page-selector-list schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/page-selector-list))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -714,6 +719,15 @@
                                                        [:italic
                                                         (indented-str (:margin-inline-start callout-config)
                                                                       "No CSS will be returned without a valid @counter-style name.")]])}
+   :page-selector  {:label                 "Invalid @page selector:"
+                    :examples-values-label "A @page selector must satisfy:"
+                    :humanized-examples    page-selector-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid @page selector.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -2124,20 +2138,30 @@
    - `:sym`            The public fn symbol, e.g. 'at-font-face.
    - `:no-prelude?`    True for an at-rule with no prelude, e.g. @font-face. A
                        prelude is then reported under `:prelude`.
+   - `:optional-prelude?` True for an at-rule whose prelude may be nil, e.g.
+                       @page.
    - `:prelude-kind`   The key under `:invalid` for an invalid prelude.
    - `:prelude-valid?` Fn of the prelude.
    - `:value-fn`       Optional fn of a descriptor key and value, returns the
                        value to serialize, e.g. to add double quotes."
-  [{:keys [sym no-prelude? prelude-kind prelude-valid? value-fn]}
+  [{:keys [sym no-prelude? optional-prelude? prelude-kind prelude-valid? value-fn]}
    prelude
    args
    {:keys [form fq-fn-sym]}]
   (let [form           (or form
-                           (apply list sym (if no-prelude?
+                           (apply list sym (if (or no-prelude?
+                                                   (and optional-prelude?
+                                                        (nil? prelude)))
                                              args
                                              (cons prelude args))))
-        prelude-valid? (if no-prelude?
+        prelude-valid? (cond
+                         no-prelude?
                          (nil? prelude)
+
+                         (and optional-prelude? (nil? prelude))
+                         true
+
+                         :else
                          (boolean (prelude-valid? prelude)))
         m              (first args)
         args-valid?    (and (= 1 (count args)) (map? m))
@@ -2280,13 +2304,38 @@
   (at-counter-style* s [m] nil))
 
 
+(def ^:private page-selector-list-validator
+  (m/validator ::schemas/page-selector-list))
+
+(def ^:private at-page-config
+  {:sym               'at-page
+   :optional-prelude? true
+   :prelude-kind      :page-selector
+   :prelude-valid?    page-selector-list-validator})
+
+(defn- at-page*
+  "Implementation of `at-page`. See `descriptor-at-rule*`."
+  [prelude args opts]
+  (descriptor-at-rule* at-page-config prelude args opts))
+
 (defn ^:public at-page
+  "Returns a serialized @page at-rule.
+
+   [m]
+   `m` is a map of page descriptors, such as `:size` and `:margin`.
+
+   [s m]
+   Same as above, for the pages that match `s`, a page selector such as
+   \":first\" or \"wide:left\".
+
+   Invalid descriptors are reported and stripped. Returns nil, and reports, if
+   the selector is invalid or `m` is not a map."
   {:examples [{:desc  "Basic page with margins and size"
                :forms '[[(at-page {:size   "8.5in 9in"
                                    :margin "1cm"})
                          "@page {
-                           size: 8.5in 9in;
                            margin: 1cm;
+                           size: 8.5in 9in;
                          }"]]}
               {:desc  "With a :first pseudo-class"
                :forms '[[(at-page ":first"
@@ -2296,16 +2345,22 @@
                          }"]]}
               {:desc  "With a :left pseudo-class"
                :forms '[[(at-page ":left"
-                                  {:margin-left "4in"
+                                  {:margin-left  "4in"
                                    :margin-right "2in"})
                          "@page :left {
                            margin-left: 4in;
                            margin-right: 2in;
+                         }"]]}
+              {:desc  "With a :first pseudo-class, dispatch from jcss.api/css"
+               :forms '[[(css "@page :first"
+                              {:margin-top "2cm"})
+                         "@page :first {
+                           margin-top: 2cm;
                          }"]]}]}
   ([m]
-   (str "@page " (ruleset* nil m nil)))
-  ([pseudo m]
-   (str "@page " pseudo " " (ruleset* nil m nil))))
+   (at-page* nil [m] nil))
+  ([s m]
+   (at-page* s [m] nil)))
 
 
 (defn- wrap-property-syntax [k v]
@@ -2591,6 +2646,10 @@
                       :arity   1
                       :impl    at-counter-style*
                       :var     #'at-counter-style}
+   'at-page      {:schemas :any
+                  :arity   1
+                  :impl    at-page*
+                  :var     #'at-page}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args

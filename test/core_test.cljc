@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -474,6 +474,7 @@
    'at-starting-style at-starting-style
    'at-font-face at-font-face
    'at-counter-style at-counter-style
+   'at-page      at-page
    'css          css})
 
 (defn- eval-example-form
@@ -518,6 +519,7 @@
 ;; bb reports at-starting-style
 ;; bb reports at-font-face
 ;; bb reports at-counter-style
+;; bb reports at-page
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1281,6 +1283,109 @@
                 (at-counter-style "1x" {:c:p :red})
                 (at-counter-style "thumbs" 42)
                 (css "@counter-style" {:system "cyclic"})))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-page-test
+  (check-examples #'at-page)
+
+  (testing "at-page, named page with a pseudo-class"
+    (is (= (at-page "wide:left" {:size "A4"})
+           "@page wide:left {\n  size: A4;\n}")))
+
+  (testing "at-page, selector list"
+    (is (= (at-page ":left, :right" {:size "A4"})
+           "@page :left, :right {\n  size: A4;\n}")))
+
+  (testing "at-page, dispatch from css with no selector"
+    (is (= (css "@page" {:size "A4"})
+           "@page {\n  size: A4;\n}")))
+
+  (testing "invalid-args, at-page, unknown pseudo-class"
+    (is (= (capture (at-page ":middle" {:size "A4"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-page
+               :form (at-page ":middle" {:size "A4"})
+               :invalid {:page-selector [":middle"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-page, name starts with a digit"
+    (is (= (capture (at-page "1wide" {:size "A4"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-page
+               :form (at-page "1wide" {:size "A4"})
+               :invalid {:page-selector ["1wide"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-page, trailing comma"
+    (is (= (capture (at-page ":first," {:size "A4"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-page
+               :form (at-page ":first," {:size "A4"})
+               :invalid {:page-selector [":first,"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-page, selector is a keyword"
+    (is (= (capture (at-page :first {:size "A4"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-page
+               :form (at-page :first {:size "A4"})
+               :invalid {:page-selector [:first]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-page, bad descriptor"
+    (is (= (capture (at-page {:size "A4" :c:p :red}))
+           '{:result "@page {\n  size: A4;\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-page
+               :form (at-page {:size "A4" :c:p :red})
+               :invalid {:descriptors [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-page, arg is not a map"
+    (is (= (capture (at-page 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-page
+               :form (at-page 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-page, dispatch from css, bad selector"
+    (is (= (capture (css "@page :nope" {:size "A4"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@page :nope" {:size "A4"})
+               :invalid {:page-selector [":nope"]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-page, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-page ":middle" {:size "A4"})
+                (at-page {:c:p :red})
+                (at-page 42)
+                (css "@page :nope" {:size "A4"})
+                (css "@page")))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

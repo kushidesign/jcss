@@ -211,6 +211,21 @@
   (and (loose-prelude? s)
        (boolean (re-find #"^\s*(\(|to\s*\()" s))))
 
+(defn page-selector-list?
+  "A @page selector list, e.g. \":first\", \"wide\", \"wide:left\", or
+   \":left, :right\". Each selector is an optional page name followed by any
+   of the :left, :right, :first, or :blank pseudo-classes."
+  [s]
+  (and (string? s)
+       (not (str/blank? s))
+       (every? #(re-find (re-pattern
+                          (str "^(?:" css-identifier-name-re-base ")?"
+                               "(?::(?:left|right|first|blank))*$"))
+                         %)
+               (map str/trim (str/split s #",")))
+       ;; Not just a comma
+       (not (re-find #"^\s*,|,\s*$" s))))
+
 (def ^:private reserved-counter-style-names
   #{"none" "decimal" "disc" "square" "circle" "disclosure-open"
     "disclosure-closed" "inherit" "initial" "unset" "revert" "revert-layer"
@@ -625,6 +640,14 @@
                       "(.article-body) to (figure)"
                       "to (.content)"]}
       scope-prelude?]
+
+     ::page-selector-list
+     [:fn {:desc     (str "A string with one or more page selectors,"
+                          " separated by commas. Each is an optional page"
+                          " name followed by any of :left, :right, :first,"
+                          " or :blank.")
+           :examples [":first" "wide" "wide:left" ":left, :right"]}
+      page-selector-list?]
 
      ::counter-style-name
      [:fn {:desc     (str "A string with a valid CSS identifier name."
