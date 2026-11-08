@@ -1848,14 +1848,18 @@
   (let [[opts args] (if (map? (first args))
                       [(first args) (rest args)]
                       [nil args])
-        s           (reduce (fn [acc x]
-                              (cond (nil? acc)                    x
-                                    (str/ends-with? acc "*/\n")   (str acc x)
-                                    :else                         (str acc "\n\n" x)))
-                            nil
-                            (keep layer-arg args))]
+        parts       (vec (keep layer-arg args))
+        ;; One `apply str` builds the result in a single buffer on every
+        ;; platform. Concatenating in a reduce would copy the stylesheet so far
+        ;; once per item, which grows with the square of its size.
+        s           (apply str
+                           (first parts)
+                           (mapcat (fn [prev x]
+                                     [(if (str/ends-with? prev "*/\n") "" "\n\n") x])
+                                   parts
+                                   (rest parts)))]
     (some-> opts :out (write-stylesheet! s))
-    (or s "")))
+    s))
 
 (defn- layer-arg
   "A string as is, or a vector applied to `css`, e.g. [sel m] => (css sel m)."
