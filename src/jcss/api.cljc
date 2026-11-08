@@ -297,6 +297,11 @@
    display"
   (humanized-schema-properties-collection ::schemas/style-map2-entry))
 
+(def descriptor-specs
+  "All the relevant subforms within the css-prop+css-value schema, humanized
+   for display"
+  (humanized-schema-properties-collection ::schemas/css-prop+css-value))
+
 (def keyframe-entry-specs
   "All the relevant subforms within the keyframe-map-entry schema, humanized for
    display"
@@ -731,6 +736,13 @@
       (invalid-top-level-keys-section
        {:coll                (:top-level-keys invalid)
         :margin-inline-start margin-inline-start})
+
+      (invalid-values-section
+       {:coll                  (:descriptors invalid)
+        :label                 "Invalid descriptors:"
+        :examples-values-label "Each descriptor must satisfy:"
+        :humanized-examples    descriptor-specs
+        :margin-inline-start   margin-inline-start})
 
       (invalid-values-section
        {:coll                  (:args invalid)
@@ -2081,17 +2093,123 @@
             (css-ruleset-str nil (css-block* m)))))))
 
 
-(defn at-font-face
-  {:schema [:map]}
+(def ^:private descriptor-validator
+  (m/validator ::schemas/css-prop+css-value))
+
+(defn- descriptor-at-rule*
+  "Shared implementation of the descriptor at-rule fns, such as
+   `at-font-face`, which take an optional prelude and a single map of
+   descriptors. See `at-keyframes` for the `:form` and `:fq-fn-sym` opts.
+
+   `prelude` is the text after the at-rule name, e.g. a counter style name.
+   `args` must be a single map. Invalid descriptors are reported and stripped.
+   An invalid prelude, or args that are not a single map, are reported and nil
+   is returned.
+
+   Config:
+   - `:sym`            The public fn symbol, e.g. 'at-font-face.
+   - `:no-prelude?`    True for an at-rule with no prelude, e.g. @font-face. A
+                       prelude is then reported under `:prelude`.
+   - `:prelude-kind`   The key under `:invalid` for an invalid prelude.
+   - `:prelude-valid?` Fn of the prelude.
+   - `:value-fn`       Optional fn of a descriptor key and value, returns the
+                       value to serialize, e.g. to add double quotes."
+  [{:keys [sym no-prelude? prelude-kind prelude-valid? value-fn]}
+   prelude
+   args
+   {:keys [form fq-fn-sym]}]
+  (let [form           (or form
+                           (apply list sym (if no-prelude?
+                                             args
+                                             (cons prelude args))))
+        prelude-valid? (if no-prelude?
+                         (nil? prelude)
+                         (boolean (prelude-valid? prelude)))
+        m              (first args)
+        args-valid?    (and (= 1 (count args)) (map? m))
+        evicted        (when args-valid?
+                         (filterv #(not (descriptor-validator (vec %))) m))
+        invalid        (cond-> {}
+                         (not prelude-valid?) (assoc (if no-prelude?
+                                                       :prelude
+                                                       prelude-kind)
+                                                     [prelude])
+                         (not args-valid?)    (assoc :args (vec args))
+                         (seq evicted)        (assoc :descriptors (mapv vec evicted)))
+        ok?            (and prelude-valid? args-valid?)]
+    (when (and validate? (seq invalid))
+      (report/report!
+       (with-location
+        {:jcss.report/type  :invalid-args
+         :jcss.report/level :warning
+         :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
+         :form              form
+         :invalid           invalid
+         :outcome           (if ok? :stripped :nil-returned)}
+        form)))
+    (when ok?
+      (str "@" (subs (name sym) 3)
+           (some->> prelude (str " "))
+           " "
+           (css-block*
+            (reduce-kv (fn [acc k v]
+                         (if (some #(= [k v] (vec %)) evicted)
+                           acc
+                           (assoc acc k (cond->> v value-fn (value-fn k)))))
+                       {}
+                       m))))))
+
+(def ^:private at-font-face-config
+  {:sym         'at-font-face
+   :no-prelude? true
+   :value-fn    wrap-font-face-string-values})
+
+(defn- at-font-face*
+  "Implementation of `at-font-face`. See `descriptor-at-rule*`."
+  [prelude args opts]
+  (descriptor-at-rule* at-font-face-config prelude args opts))
+
+(defn ^:public at-font-face
+  "Returns a serialized @font-face at-rule.
+
+   [m]
+   `m` is a map of font descriptors. Strings for `:font-family`, and inside
+   `url`, `local`, and `format` calls, are wrapped in double quotes. Invalid
+   descriptors are reported and stripped.
+
+   Returns nil, and reports, if `m` is not a map."
+  {:examples [{:desc  "Web font with woff2 and woff sources"
+               :forms '[[(at-font-face
+                          {:font-family  "Open Sans"
+                           :src          [[(url "/fonts/OpenSans.woff2") (format "woff2")]
+                                          [(url "/fonts/OpenSans.woff") (format "woff")]]
+                           :font-display :swap})
+                         "@font-face {
+                           font-display: swap;
+                           font-family: \"Open Sans\";
+                           src: url(\"/fonts/OpenSans.woff2\") format(\"woff2\"), url(\"/fonts/OpenSans.woff\") format(\"woff\");
+                         }"]]}
+              {:desc  "Local font with a fallback url"
+               :forms '[[(at-font-face
+                          {:font-family "Bang"
+                           :src         [(local "Bang")
+                                         [(url "bang.otf") (format "opentype")]]
+                           :font-weight 700})
+                         "@font-face {
+                           font-family: \"Bang\";
+                           font-weight: 700;
+                           src: local(\"Bang\"), url(\"bang.otf\") format(\"opentype\");
+                         }"]]}
+              {:desc  "Local font, dispatch from jcss.api/css"
+               :forms '[[(css "@font-face"
+                              {:font-family "Bang"
+                               :src         [(local "Bang")]})
+                         "@font-face {
+                           font-family: \"Bang\";
+                           src: local(\"Bang\");
+                         }"]]}]}
   [m]
-  (str "@font-face "
-       (ruleset* nil
-                 (reduce-kv
-                  (fn [m k v]
-                    (assoc m k (wrap-font-face-string-values k v)))
-                  {}
-                  m)
-                 nil)))
+  (at-font-face* nil [m] nil))
 
 (defn ^:public at-counter-style
   {:examples [{:desc  "Cyclic counter with emoji symbol"
@@ -2395,6 +2513,8 @@
    - `:schemas` The strict signature schema keys the args must match. Args
                 that match none of them get an :invalid-args-shape report.
                 `:any` skips schema matching.
+   - `:arity`   Optional. With `:schemas :any`, the number of args after the
+                prelude. Other counts get an :invalid-args-shape report.
    - `:impl`    Fn of the at-rule form and opts (see `at-keyframes`). With
                 `:schemas :any`, a fn of the prelude, the args, and opts.
    - `:var`     The public fn, whose :examples are used as usage forms."
@@ -2419,6 +2539,10 @@
 
    ;; No prelude, and any args. Skips the loose and strict schemas, and gets
    ;; the prelude and args of the `css` call directly.
+   'at-font-face {:schemas :any
+                  :arity   1
+                  :impl    at-font-face*
+                  :var     #'at-font-face}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args
@@ -2484,11 +2608,13 @@
       (invalid-at-rule-selector-report user-form sel)
 
       (= :any (get-in at-rule-impls [(first form) :schemas]))
-      ((get-in at-rule-impls [(first form) :impl])
-       (nth (re-find schemas/at-rule-selector-re (as-str sel)) 2)
-       args
-       {:form      user-form
-        :fq-fn-sym 'jcss.api/css})
+      (let [{:keys [arity impl] impl-var :var} (get at-rule-impls (first form))]
+        (if (and arity (not= arity (count args)))
+          (invalid-args-shape-report user-form 'jcss.api/css impl-var)
+          (impl (nth (re-find schemas/at-rule-selector-re (as-str sel)) 2)
+                args
+                {:form      user-form
+                 :fq-fn-sym 'jcss.api/css})))
 
       (not k)
       ;; Did not pass the loose args parser, so we have no idea what the

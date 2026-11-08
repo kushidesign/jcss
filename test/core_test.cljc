@@ -472,6 +472,7 @@
    'at-container at-container
    'at-scope     at-scope
    'at-starting-style at-starting-style
+   'at-font-face at-font-face
    'css          css})
 
 (defn- eval-example-form
@@ -514,6 +515,7 @@
 ;; bb reports at-container
 ;; bb reports at-scope
 ;; bb reports at-starting-style
+;; bb reports at-font-face
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1113,6 +1115,79 @@
                 (at-starting-style 42)
                 (css "@starting-style" 42)
                 (css "@starting-style foo" 42)))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-font-face-test
+  (check-examples #'at-font-face)
+
+  (testing "at-font-face, empty map"
+    (is (= (at-font-face {})
+           "@font-face {\n}")))
+
+  (testing "invalid-args, at-font-face, bad descriptors"
+    (is (= (capture (at-font-face {:font-family "A" :c:p :red :&:hover {:c :red}}))
+           '{:result "@font-face {\n  font-family: \"A\";\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-face
+               :form (at-font-face {:font-family "A" :c:p :red :&:hover {:c :red}})
+               :invalid {:descriptors [[:c:p :red] [:&:hover {:c :red}]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-font-face, arg is not a map"
+    (is (= (capture (at-font-face 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-face
+               :form (at-font-face 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-font-face, dispatch from css, bad descriptor"
+    (is (= (capture (css "@font-face" {:font-family "A" :c:p :red}))
+           '{:result "@font-face {\n  font-family: \"A\";\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@font-face" {:font-family "A" :c:p :red})
+               :invalid {:descriptors [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-font-face, dispatch from css, has a prelude"
+    (is (= (capture (css "@font-face foo" {:font-family "A"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@font-face foo" {:font-family "A"})
+               :invalid {:prelude ["foo"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args-shape, at-font-face, dispatch from css, two maps"
+    (is (= (capture (css "@font-face" {:font-family "A"} {:font-weight 700}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@font-face" {:font-family "A"} {:font-weight 700})
+               :usage-forms
+               [(css "@font-face" {:font-family "Bang" :src [(local "Bang")]})]
+               :outcome :nil-returned}]})))
+
+  (testing "at-font-face, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-font-face {:font-family "A" :c:p :red})
+                (at-font-face 42)
+                (css "@font-face foo" {:font-family "A"})
+                (css "@font-face")))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

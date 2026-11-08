@@ -14,7 +14,7 @@ decisions, and known gaps.
 | `at-container`           | yes                 | yes            | `at-container-test`   |
 | `at-scope`               | yes                 | yes            | `at-scope-test`       |
 | `at-starting-style`      | yes                 | yes            | `at-starting-style-test` |
-| `at-font-face`           | no                  | no             | none                  |
+| `at-font-face`           | yes                 | yes            | `at-font-face-test`   |
 | `at-font-feature-values` | no                  | no             | none                  |
 | `at-counter-style`       | no                  | no             | none                  |
 | `at-page`                | no                  | no             | none                  |
@@ -30,8 +30,8 @@ decisions, and known gaps.
 - `rule` is deprecated. Use `css`. Internal callers use the private `ruleset*`.
 - Block at-rules (`at-layer`, `at-media`, `at-supports`, `at-container`,
   `at-scope`) take a prelude and any number of args. Each arg is a string of
-  CSS, usually a call to `css`. `[selector style-map]` vectors still work, but are not shown in
-  docs, examples, or warnings.
+  CSS, usually a call to `css`. `[selector style-map]` vectors still work, but
+  are not shown in docs, examples, or warnings.
 - Block at-rules share `block-at-rule*` in `jcss.api`. Each one supplies a
   small config: symbol, `:invalid` key for a bad prelude, a prelude check, and
   an optional statement form.
@@ -49,12 +49,23 @@ decisions, and known gaps.
   skips the loose and strict schemas for it.
 - A block at-rule with no rules returns an empty block, e.g.
   `(at-media "print")` returns `@media print {\n}`. Not reported.
+- Descriptor at-rules (`at-font-face` so far) share `descriptor-at-rule*`. They
+  take an optional prelude and a single map of descriptors. Each descriptor
+  must be a plain property and value, no nesting. Invalid descriptors are
+  stripped and reported under `:descriptors`. Args that are not a single map
+  return nil.
+- `at-rule-impls` entries with `:schemas :any` can set `:arity`. Through
+  `css`, a different number of args gets an `:invalid-args-shape` report with
+  usage forms, instead of an `:invalid-args` report.
 
 ## Deferred ideas
 
 - **Breakpoint keywords in `at-media`.** Accept `(at-media :media/sm ...)` and
   expand the keyword to its media query, the same way `:media/sm` works as a
   key inside a style map. Currently a keyword prelude is rejected.
+- **Required descriptors in `at-font-face`.** `@font-face` needs
+  `font-family` and `src` to do anything. We could report when either is
+  missing. Currently not checked.
 
 ## Known gaps
 
@@ -71,7 +82,8 @@ decisions, and known gaps.
   element) is not supported by `at-scope`.
 - `at-charset` returns its arg unchanged, and its example calls `charset`.
 - `at-font-feature-values` calls `ruleset*` with the map in the opts position.
-- `at-font-face` is not `^:public` and has no examples.
-- The descriptor at-rules (`at-counter-style`, `at-page`, `at-property`,
-  `at-position-try`, `at-view-transition`) go through `ruleset*`, so their
-  reports name `jcss.api/rule`, and their names are not checked.
+- The descriptor at-rules not done yet (`at-counter-style`, `at-page`,
+  `at-property`, `at-position-try`, `at-view-transition`) call
+  `(ruleset* nil m nil)`. Every call, even a valid one, reports a bogus
+  `jcss.api/rule` warning about an empty selector, and the output has a double
+  space, e.g. `@page  {`. Their names are not checked.
