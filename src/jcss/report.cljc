@@ -99,6 +99,8 @@
    [:page-selector {:optional true} [:vector any?]]
    [:property-name {:optional true} [:vector any?]]
    [:position-try-name {:optional true} [:vector any?]]
+   [:font-family {:optional true} [:vector any?]]
+   [:feature-values {:optional true} [:vector [:tuple any? any?]]]
    [:args {:optional true} [:vector any?]]
    [:descriptors {:optional true} [:vector [:tuple any? any?]]]
    [:prelude {:optional true} [:vector any?]]

@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition at-font-feature-values stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -478,6 +478,7 @@
    'at-property  at-property
    'at-position-try at-position-try
    'at-view-transition at-view-transition
+   'at-font-feature-values at-font-feature-values
    'css          css})
 
 (defn- eval-example-form
@@ -526,6 +527,7 @@
 ;; bb reports at-property
 ;; bb reports at-position-try
 ;; bb reports at-view-transition
+;; bb reports at-font-feature-values
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1600,6 +1602,100 @@
                 (at-view-transition 42)
                 (css "@view-transition foo" {:navigation "auto"})
                 (css "@view-transition")))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-font-feature-values-test
+  (check-examples #'at-font-feature-values)
+
+  (testing "at-font-feature-values, with font-display"
+    (is (= (at-font-feature-values "Roboto" {"@swash" {:fancy 1} :font-display :swap})
+           "@font-feature-values Roboto {\n  @swash {\n    fancy: 1;\n  }\n  font-display: swap;\n}")))
+
+  (testing "invalid-args, at-font-feature-values, unknown feature value block"
+    (is (= (capture (at-font-feature-values "Roboto" {"@nope" {:fancy 2} "@swash" {:fancy 1}}))
+           '{:result "@font-feature-values Roboto {\n  @swash {\n    fancy: 1;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-feature-values
+               :form (at-font-feature-values "Roboto" {"@nope" {:fancy 2} "@swash" {:fancy 1}})
+               :invalid {:feature-values [["@nope" {:fancy 2}]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-font-feature-values, negative feature value"
+    (is (= (capture (at-font-feature-values "Roboto" {"@swash" {:fancy -1 :ok 1}}))
+           '{:result "@font-feature-values Roboto {\n  @swash {\n    ok: 1;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-feature-values
+               :form (at-font-feature-values "Roboto" {"@swash" {:fancy -1 :ok 1}})
+               :invalid {:feature-values [[:fancy -1]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-font-feature-values, descriptor other than font-display"
+    (is (= (capture (at-font-feature-values "Roboto" {"@swash" {:ok 1} :color :red}))
+           '{:result "@font-feature-values Roboto {\n  @swash {\n    ok: 1;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-feature-values
+               :form (at-font-feature-values "Roboto" {"@swash" {:ok 1} :color :red})
+               :invalid {:feature-values [[:color :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-font-feature-values, font family is blank"
+    (is (= (capture (at-font-feature-values "" {"@swash" {:fancy 2}}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-feature-values
+               :form (at-font-feature-values "" {"@swash" {:fancy 2}})
+               :invalid {:font-family [""]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-font-feature-values, font family is a keyword"
+    (is (= (capture (at-font-feature-values :roboto {"@swash" {:fancy 2}}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-feature-values
+               :form (at-font-feature-values :roboto {"@swash" {:fancy 2}})
+               :invalid {:font-family [:roboto]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-font-feature-values, arg is not a map"
+    (is (= (capture (at-font-feature-values "Roboto" 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-font-feature-values
+               :form (at-font-feature-values "Roboto" 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-font-feature-values, dispatch from css, no font family"
+    (is (= (capture (css "@font-feature-values" {"@swash" {:fancy 2}}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@font-feature-values" {"@swash" {:fancy 2}})
+               :invalid {:font-family [nil]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-font-feature-values, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-font-feature-values "Roboto" {"@nope" {:fancy 2}})
+                (at-font-feature-values "" {"@swash" {:fancy -1}})
+                (at-font-feature-values "Roboto" 42)
+                (css "@font-feature-values" {"@swash" {:fancy 2}})))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

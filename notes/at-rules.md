@@ -15,7 +15,7 @@ decisions, and known gaps.
 | `at-scope`               | yes                 | yes            | `at-scope-test`       |
 | `at-starting-style`      | yes                 | yes            | `at-starting-style-test` |
 | `at-font-face`           | yes                 | yes            | `at-font-face-test`   |
-| `at-font-feature-values` | no                  | no             | none                  |
+| `at-font-feature-values` | yes                 | yes            | `at-font-feature-values-test` |
 | `at-counter-style`       | yes                 | yes            | `at-counter-style-test` |
 | `at-page`                | yes                 | yes            | `at-page-test`        |
 | `at-property`            | yes                 | yes            | `at-property-test`    |
@@ -69,6 +69,13 @@ decisions, and known gaps.
   `:inherits false` becomes `"false"`.
 - A `@position-try` name must be a dashed identifier, e.g.
   `"--custom-bottom"`. Same check as a `@property` name.
+- `at-font-feature-values` takes a font family and a map of feature value
+  blocks, e.g. `{"@swash" {:fancy 1}}`. Block names are strings, since
+  `:@swash` is not a valid Clojure keyword. Each value is a non-negative
+  integer, or a vector of them, serialized space-separated. `:font-display` is
+  the only other entry allowed. Invalid entries are reported under
+  `:feature-values` and stripped. It has its own implementation, not
+  `descriptor-at-rule*`, because of the nested blocks.
 - `at-counter-style` uses string values as is, unlike `at-font-face`, which
   adds double quotes. Users quote `symbols` and `suffix` themselves.
 - `at-rule-impls` entries with `:schemas :any` can set `:arity`. Through
@@ -105,4 +112,7 @@ decisions, and known gaps.
 - `@scope` with no prelude (`@scope { ... }`, which scopes to the parent
   element) is not supported by `at-scope`.
 - `at-charset` returns its arg unchanged, and its example calls `charset`.
-- `at-font-feature-values` calls `ruleset*` with the map in the opts position.
+- A bad entry inside a feature value block, e.g. `[:fancy -1]` in
+  `{"@swash" {:fancy -1}}`, is reported without its block name.
+- Font family names are used as is in `at-font-feature-values`, so users
+  quote names with spaces. `at-font-face` quotes `font-family` for them.

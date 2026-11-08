@@ -232,6 +232,39 @@
   (and (string? s)
        (boolean (re-find (re-pattern-be css-var-prop-re-base) s))))
 
+(defn font-family-name-list?
+  "Loose check for one or more font family names, e.g. \"\\\"Font One\\\", serif\"."
+  [s]
+  (and (string? s)
+       (not (str/blank? s))
+       (not (str/starts-with? (str/trim s) "@"))
+       (not (re-find #"[{};]" s))))
+
+(def font-feature-value-block-names
+  #{"@stylistic" "@historical-forms" "@styleset" "@character-variant"
+    "@swash" "@ornaments" "@annotation"})
+
+(defn font-feature-value-name?
+  "The name of a feature value, e.g. :fancy in {\"@swash\" {:fancy 1}}."
+  [k]
+  (and (or (string? k) (keyword? k))
+       (not (qualified-keyword? k))
+       (boolean (re-find css-identifier-name-re (name k)))))
+
+(defn font-feature-value?
+  "A non-negative integer, or a vector of them."
+  [v]
+  (or (nat-int? v)
+      (and (vector? v) (seq v) (every? nat-int? v))))
+
+(defn font-feature-value-block-entry?
+  "A [block-name m] entry, e.g. [\"@swash\" {:fancy 1}]. Does not check the
+   entries of `m`."
+  [[k v]]
+  (and (string? k)
+       (contains? font-feature-value-block-names k)
+       (map? v)))
+
 (def ^:private reserved-counter-style-names
   #{"none" "decimal" "disc" "square" "circle" "disclosure-open"
     "disclosure-closed" "inherit" "initial" "unset" "revert" "revert-layer"
@@ -670,6 +703,25 @@
                           "- Satisfies: " (re-pattern-be css-var-prop-re-base))
            :examples ["--custom-bottom" "--above-anchor"]}
       custom-property-name?]
+
+     ::font-family-name-list
+     [:fn {:desc     (str "A string with one or more font family names,"
+                          " separated by commas. Quote names that have"
+                          " spaces.")
+           :examples ["\"Palatino Linotype\"" "Roboto" "\"Font One\", \"Font Two\""]}
+      font-family-name-list?]
+
+     ::font-feature-values-entry
+     [:or
+      [:fn {:desc     (str "A feature value block. A string such as \"@swash\""
+                           " or \"@styleset\", and a map of names to"
+                           " non-negative integers, or vectors of them.")
+            :examples [["@swash" {:fancy 1}]
+                       ["@styleset" {:nice-style 12 :alt-g [2 4]}]]}
+       font-feature-value-block-entry?]
+      [:fn {:desc     "The font-display descriptor"
+            :examples [[:font-display :swap]]}
+       #(contains? #{:font-display "font-display"} (first %))]]
 
      ::counter-style-name
      [:fn {:desc     (str "A string with a valid CSS identifier name."

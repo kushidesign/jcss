@@ -357,6 +357,16 @@
    for display"
   (humanized-schema-properties-collection ::schemas/position-try-name))
 
+(def font-family-name-list-specs
+  "All the relevant subforms within the font-family-name-list schema,
+   humanized for display"
+  (humanized-schema-properties-collection ::schemas/font-family-name-list))
+
+(def font-feature-values-entry-specs
+  "All the relevant subforms within the font-feature-values-entry schema,
+   humanized for display"
+  (humanized-schema-properties-collection ::schemas/font-feature-values-entry))
+
 (def block-at-rule-arg-specs
   "All the relevant subforms within the block-at-rule-arg schema, humanized for
    display"
@@ -756,6 +766,15 @@
                                                       [:italic
                                                        (indented-str (:margin-inline-start callout-config)
                                                                      "No CSS will be returned without a valid @position-try name.")]])}
+   :font-family    {:label                 "Invalid font family:"
+                    :examples-values-label "A font family must satisfy:"
+                    :humanized-examples    font-family-name-list-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "No CSS will be returned without a valid font family.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -798,6 +817,13 @@
         :label                 "Invalid descriptors:"
         :examples-values-label "Each descriptor must satisfy:"
         :humanized-examples    descriptor-specs
+        :margin-inline-start   margin-inline-start})
+
+      (invalid-values-section
+       {:coll                  (:feature-values invalid)
+        :label                 "Invalid @font-feature-values entries:"
+        :examples-values-label "Each entry must satisfy one of:"
+        :humanized-examples    font-feature-values-entry-specs
         :margin-inline-start   margin-inline-start})
 
       (invalid-values-section
@@ -2686,10 +2712,84 @@
 
 
 ;; -----------------------------------------------------------------------------
-;; @at-font-features-values (wrap nested rules)
+;; @font-feature-values (feature value blocks)
 ;; -----------------------------------------------------------------------------
 
+(def ^:private font-family-name-list-validator
+  (m/validator ::schemas/font-family-name-list))
+
+(defn- cleaned-font-feature-values
+  "Splits `m` into valid entries, ready to serialize, and invalid [k v]
+   entries. Invalid entries inside a feature value block are removed from the
+   block. A vector value becomes a space-separated string, e.g. [2 4] ->
+   \"2 4\"."
+  [m]
+  (reduce-kv
+   (fn [acc k v]
+     (cond
+       (schemas/font-feature-value-block-entry? [k v])
+       (let [{good true bad false}
+             (group-by (fn [[k2 v2]]
+                         (and (schemas/font-feature-value-name? k2)
+                              (schemas/font-feature-value? v2)))
+                       v)]
+         (-> acc
+             (assoc-in [:m k]
+                       (into {}
+                             (map (fn [[k2 v2]]
+                                    [k2 (if (vector? v2) (str/join " " v2) v2)]))
+                             good))
+             (update :evicted into (map vec) bad)))
+
+       (and (contains? #{:font-display "font-display"} k)
+            (descriptor-validator [k v]))
+       (assoc-in acc [:m k] v)
+
+       :else
+       (update acc :evicted conj [k v])))
+   {:m {} :evicted []}
+   m))
+
+(defn- at-font-feature-values*
+  "Implementation of `at-font-feature-values`. See `at-keyframes` for the
+   `:form` and `:fq-fn-sym` opts."
+  [font-family args {:keys [form fq-fn-sym]}]
+  (let [form              (or form (apply list 'at-font-feature-values font-family args))
+        font-family-valid? (boolean (font-family-name-list-validator font-family))
+        m                 (first args)
+        args-valid?       (and (= 1 (count args)) (map? m))
+        {cleaned :m
+         evicted :evicted} (when args-valid? (cleaned-font-feature-values m))
+        invalid           (cond-> {}
+                            (not font-family-valid?) (assoc :font-family [font-family])
+                            (not args-valid?)        (assoc :args (vec args))
+                            (seq evicted)            (assoc :feature-values evicted))
+        ok?               (and font-family-valid? args-valid?)]
+    (when (and validate? (seq invalid))
+      (report/report!
+       (with-location
+        {:jcss.report/type  :invalid-args
+         :jcss.report/level :warning
+         :fn                (or fq-fn-sym 'jcss.api/at-font-feature-values)
+         :form              form
+         :invalid           invalid
+         :outcome           (if ok? :stripped :nil-returned)}
+        form)))
+    (when ok?
+      (str "@font-feature-values " font-family " " (css-block* cleaned)))))
+
 (defn ^:public at-font-feature-values
+  "Returns a serialized @font-feature-values at-rule.
+
+   [font-family m]
+   `font-family` is one or more font family names. It is used as is, so quote
+   names that have spaces. `m` is a map of feature value blocks, such as
+   {\"@swash\" {:fancy 1}}, and optionally `:font-display`. Each feature value
+   is a non-negative integer, or a vector of them. Invalid entries are reported
+   and stripped.
+
+   Returns nil, and reports, if the font family is invalid or `m` is not a
+   map."
   {:examples [{:desc  "Define a swash feature value"
                :forms '[[(at-font-feature-values "\"Palatino Linotype\""
                                                  {"@swash" {:fancy 2}})
@@ -2699,19 +2799,35 @@
                            }
                          }"]]}
               {:desc  "Multiple feature value blocks"
-               :forms '[[(at-font-feature-values "\"Roboto\""
+               :forms '[[(at-font-feature-values "Roboto"
                                                  {"@styleset"  {:nice-style 12}
                                                   "@ornaments" {:fleurons 1}})
-                         "@font-feature-values \"Roboto\" {
-                           @styleset {
-                             nice-style: 12;
-                           }
+                         "@font-feature-values Roboto {
                            @ornaments {
                              fleurons: 1;
                            }
+                           @styleset {
+                             nice-style: 12;
+                           }
+                         }"]]}
+              {:desc  "Several values for one feature"
+               :forms '[[(at-font-feature-values "Roboto"
+                                                 {"@styleset" {:alt-g [2 4]}})
+                         "@font-feature-values Roboto {
+                           @styleset {
+                             alt-g: 2 4;
+                           }
+                         }"]]}
+              {:desc  "Define a swash feature value, dispatch from jcss.api/css"
+               :forms '[[(css "@font-feature-values Roboto"
+                              {"@swash" {:fancy 2}})
+                         "@font-feature-values Roboto {
+                           @swash {
+                             fancy: 2;
+                           }
                          }"]]}]}
   [font-family m]
-  (ruleset* nil (str "@font-feature-values " font-family) m))
+  (at-font-feature-values* font-family [m] nil))
 
 
 
@@ -2779,6 +2895,10 @@
                         :arity   1
                         :impl    at-view-transition*
                         :var     #'at-view-transition}
+   'at-font-feature-values {:schemas :any
+                            :arity   1
+                            :impl    at-font-feature-values*
+                            :var     #'at-font-feature-values}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args
