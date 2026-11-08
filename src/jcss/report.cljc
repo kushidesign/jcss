@@ -167,13 +167,6 @@
                    [:usage-forms [:vector any?]]
                    [:outcome Outcome])]
 
-   [:unordered-map
-    (report-schema :warning
-                   [:fn symbol?]
-                   [:form any?]
-                   [:count int?]
-                   [:outcome Outcome])]
-
    [:unknown-breakpoint
     (report-schema :warning
                    [:breakpoint any?]

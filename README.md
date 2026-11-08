@@ -1,4 +1,4 @@
-Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support of this work during the 2024 Q3 funding cycle.
+<sub>Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support of the exploratory phase of work on this (within kushi) during the [2024 Q3 funding cycle](https://www.clojuriststogether.org/news/q3-2024-funding-announcement/#kushi-jeremiah-coyle).</sub> 
 
 <br>
 <br>
@@ -10,8 +10,6 @@ Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojuris
 #
 
 **JCSS** offers an idiomatic syntax for writing CSS in Clojure dialects.
-
-It is a general purpose library with a focus on simplicity, flexibility, and performance.
 
 <br>
 
@@ -52,7 +50,7 @@ Some basic call signature examples to demonstrate the syntax. All examples retur
 ;; Nesting
 (css ".foo"
      {:color   :red
-      :&_p     {:color :green}
+      "& p"    {:color :green}
       :&:hover {:color :blue}}
              
 ;; No special DSL for selector, just use a string
@@ -142,6 +140,7 @@ Some basic call signature examples to demonstrate the syntax. All examples retur
 
 - [Setup](#setup)<br>
 - [Basic usage](#basic-usage)<br>
+- [SVG data URLs](#svg-data-urls)<br>
 - [CSS vars](#using-css-custom-properties-(aka-css-variables))<br>
 - [Nesting syntax](#nesting-syntax)<br>
 - [Media queries and breakpoints](#media-queries-and-breakpoints)<br>
@@ -313,6 +312,40 @@ dispatches the args to `jcss.api/css`, and then doing something with them.
 <br>
 <br>
 
+## SVG data URLs
+`svg-data-url` takes an SVG written as hiccup and returns a CSS `url()` value
+with the SVG inlined as a data URL. Use it for small icons in properties such
+as `background-image`, `mask-image` or `list-style-image`.
+
+```Clojure
+(require '[jcss.api :refer [css svg-data-url]])
+
+(def chevron
+  (svg-data-url [:svg {:viewBox "0 0 10 6"}
+                 [:path {:d "M0 0h10L5 6z" :fill "#161f27"}]]))
+
+(css ".select" {:background-image chevron})
+```
+```css
+.select {
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'><path d='M0 0h10L5 6z' fill='%23161f27'/></svg>");
+}
+```
+
+- `xmlns` is added to the root `<svg>` if it is missing. An SVG in a data URL
+  needs it.
+- Attribute values are single-quoted. Text and attribute values are escaped
+  for XML.
+- Only the characters a data URL requires are percent-encoded: `#`, which
+  would otherwise start a URL fragment (as in `fill='#fff'`), `%`, double
+  quotes and line breaks. `<` and `>` are left as is, so the output is
+  readable.
+- Child elements can come from a seq, such as a `for`. `nil` children and
+  attributes with a `nil` or `false` value are skipped.
+
+<br>
+<br>
+
 ## Using CSS custom properties (aka CSS variables)
 In the tradition of Sass and Less, JCSS uses a leading `$` syntax for CSS
 custom properties
@@ -378,12 +411,9 @@ Produces:
 ;; <p class="foo">black text <span>red text</span></div> 
 ```
 
-If you want to use keywords with the above example, you can use underscores in place of spaces:
-```Clojure
-(css .foo 
-    {:color   :silver
-     :&_span  {:color :red}})
-```
+A keyword works as a nested selector when the selector is already a valid
+keyword, such as `:&:hover`, `:&.active` or `:&>p`. Use a string for anything
+else, such as a selector with a space. Selectors are used exactly as written.
 
 `&` can also come after a selector, which matches an element that is both the parent and the selector. `p&` and `.bar&` are valid because the element name or class comes first:
 ```Clojure
@@ -419,9 +449,7 @@ Produces:
 ;; matches <a><div class="foo"><span class="gold"></span></div></a>
 ```
 
-With keywords, you can use underscores for the spaces, for example `:a_&_.gold`.
-
-The following examples are invalid and will be reported and removed from the output, because an element name or a hyphen cannot directly follow `&`:
+The following examples are invalid and will be reported and removed from the output, because an element name, an underscore or a hyphen cannot directly follow `&`:
 ```Clojure
 (css .foo 
     {:color :silver
@@ -441,9 +469,9 @@ You can nest as deep as you want:
      {:&>p {:&:hover {:c   :blue
                       :td  :underline
                       :bgc :yellow
-                      :&_a {:c   :purple
-                            :td  :none
-                            :bgc :pink}}})
+                      "& a" {:c   :purple
+                             :td  :none
+                             :bgc :pink}}})
 ```
 
 The above example produces the following css:
@@ -798,7 +826,7 @@ statements that instruct CSS how to behave. You can define any at-rule with
 With a min-width media query
 ```Clojure
 (css "@media (min-width: 768px)"
-     {".container" {:max-width "720px"}})
+     [".container" {:max-width "720px"}])
 ```
 ```css
 @media (min-width: 768px) {
@@ -815,7 +843,7 @@ With a min-width media query
 Basic property support check
 ```Clojure
 (css "@supports (display: flex)"
-     {".flex-container" {:display "flex"}})
+     [".flex-container" {:display "flex"}])
 ```
 ```css
 @supports (display: flex) {
@@ -832,7 +860,7 @@ Basic property support check
 With a &lt;size-query&gt;
 ```Clojure
 (css "@container (width > 400px)"
-     {"h2" {:font-size "1.5em"}})
+     ["h2" {:font-size "1.5em"}])
 ```
 ```css
 @container (width > 400px) {
@@ -849,7 +877,7 @@ With a &lt;size-query&gt;
 Named layer with a rule
 ```Clojure
 (css "@layer utilities"
-     {".padding-sm" {:padding "0.5rem"}})
+     [".padding-sm" {:padding "0.5rem"}])
 ```
 ```css
 @layer utilities {
@@ -904,7 +932,7 @@ Local font
 Basic scope with a root selector
 ```Clojure
 (css "@scope (.card)"
-     {"img" {:border "1px solid black"}})
+     ["img" {:border "1px solid black"}])
 ```
 ```css
 @scope (.card) {
@@ -921,7 +949,7 @@ Basic scope with a root selector
 Set starting values
 ```Clojure
 (css "@starting-style"
-     {"#target" {:background-color "transparent"}})
+     ["#target" {:background-color "transparent"}])
 ```
 ```css
 @starting-style {

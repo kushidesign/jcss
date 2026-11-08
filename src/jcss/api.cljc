@@ -33,12 +33,6 @@
 (def display-examples-for-invalid-values? true)
 (def display-emojis? false)
 
-(def ^:dynamic *warn-on-unordered-rulesets?*
-  "When true, a map of rulesets passed to a block at-rule, such as
-   (css \"@layer base\" {...}), is reported if it is a hash map, which does not
-   keep insertion order. Off by default. Opt in with `binding`, or with
-   `alter-var-root` for the whole program."
-  false)
 (def config {:convert-symbols-to-css-vars true})
 (def callout-config
   {:type                :warning
@@ -916,7 +910,7 @@
       (invalid-values-section
        {:coll                  (:rulesets invalid)
         :label                 "Invalid rulesets:"
-        :examples-values-label "Each entry must satisfy:"
+        :examples-values-label "Each ruleset must satisfy:"
         :humanized-examples    block-at-rule-ruleset-specs
         :margin-inline-start   margin-inline-start})
 
@@ -1005,26 +999,6 @@
       [:p (str/join "\n\n"
                     (map #(hifi % {:margin-inline-start margin-inline-start})
                          usage-forms))]))))
-
-(defmethod report/render :unordered-map
-  [{fq-fn-sym   :fn
-    entry-count :count
-    :keys       [form]}]
-  (let [margin-inline-start (:margin-inline-start callout-config)]
-    (callout
-     callout-config
-     (bling
-      [:p.italic "Rules may be out of order in " (hifi fq-fn-sym)]
-      [:p (hifi form {:margin-inline-start margin-inline-start})]
-      [:p
-       [:br]
-       [:br]
-       (str "This map of rulesets has " entry-count " entries, so it is a hash map,"
-            "\n"
-            "which does not keep insertion order. Rule order is cascade order.")
-       [:br]
-       [:br]
-       "Use an array-map, or split the rules over several maps."]))))
 
 (defmethod report/render :unknown-breakpoint
   [{:keys [breakpoint known]}]
@@ -1205,20 +1179,17 @@
     :outcome           :fallback}))
 
 (defn hydrated-prop2 [prop]
-  (str/replace
-   (if (schemas/valid? ::schemas/breakpoint prop)
-     (if-let [m (get media
-                     (keyword
-                      (as-str (if (string? prop)
-                                (keyword prop)
-                                prop))))]
-       (m->hydrated-mq m)
-       (do (unknown-breakpoint-warning prop)
-           "@media not all"))
-     (or (some-> prop (when-> nameable?) name hydrated-prop)
-         prop))
-   #"_"
-   " "))
+  (if (schemas/valid? ::schemas/breakpoint prop)
+    (if-let [m (get media
+                    (keyword
+                     (as-str (if (string? prop)
+                               (keyword prop)
+                               prop))))]
+      (m->hydrated-mq m)
+      (do (unknown-breakpoint-warning prop)
+          "@media not all"))
+    (or (some-> prop (when-> nameable?) name hydrated-prop)
+        prop)))
 
 (defn- hydrate-vector-values [prop v]
   (cond
@@ -1475,6 +1446,16 @@
            (postwalk map->vec)))
 
 
+(defn- normalized-selector
+  "Trims each line of a selector that spans lines, such as a selector list
+   written one selector per line. Line breaks are kept, so the list prints one
+   selector per line."
+  [sel]
+  (let [s (as-str sel)]
+    (if (str/index-of s "\n")
+      (-> s str/trim (str/replace #"[ \t]*\n[ \t]*" "\n"))
+      s)))
+
 (defn- css-block-str
   "Reduces nested vector representation of css-block into valid, potentially
    nested, serialized css rule block. Does not include outermost curly braces.
@@ -1498,7 +1479,9 @@
       (let [spc (spaces indent)]
         (str acc
              (if (vector? v)
-               (str spc k " {\n" (css-block-str v (+ indent 2)) spc "}\n")
+               (str spc
+                    (str/replace (normalized-selector k) "\n" (str "\n" spc))
+                    " {\n" (css-block-str v (+ indent 2)) spc "}\n")
                (str spc k ": " v ";\n")))))
     ""
     coll)))
@@ -1545,6 +1528,76 @@
 
 
 
+(defn- xml-escaped
+  "Escapes `s` for use as XML text, or as an attribute value in single
+   quotes."
+  [s]
+  (-> (str s)
+      (str/replace "&" "&amp;")
+      (str/replace "<" "&lt;")
+      (str/replace ">" "&gt;")
+      (str/replace "'" "&#39;")))
+
+(defn- svg-attr-value [v]
+  (if (or (keyword? v) (symbol? v)) (name v) v))
+
+(defn- hiccup->svg-str
+  "Serializes a hiccup form, such as [:path {:d \"M0 0\"}], to an SVG string.
+   Strings and numbers are text. nil is skipped, and a seq is spliced in, so
+   `for` works for repeated children."
+  [x]
+  (cond
+    (vector? x)
+    (let [[tag & more] x
+          [attrs children] (if (map? (first more))
+                             [(first more) (rest more)]
+                             [nil more])
+          tag     (name tag)
+          attrs   (str/join (for [[k v] attrs
+                                  :when (and (some? v) (not (false? v)))]
+                              (str " " (name k) "='"
+                                   (xml-escaped (svg-attr-value v)) "'")))
+          content (str/join (map hiccup->svg-str children))]
+      (if (str/blank? content)
+        (str "<" tag attrs "/>")
+        (str "<" tag attrs ">" content "</" tag ">")))
+
+    (seq? x)    (str/join (map hiccup->svg-str x))
+    (nil? x)    ""
+    :else       (xml-escaped x)))
+
+(defn svg-data-url
+  "Returns a CSS url() value, a data URL of the SVG described by `hiccup`.
+
+   Adds xmlns to the root <svg> when it is missing, since a data URL SVG
+   needs it. Attribute values are single-quoted. Only the chars a data URL
+   requires are percent-encoded: `%`, `#` (which would start a fragment, e.g.
+   in fill='#fff'), `\"` (the url() quote) and line breaks. `<` and `>` are
+   left as is, so the output stays readable.
+
+   Example:
+   (svg-data-url [:svg {:viewBox \"0 0 10 6\"}
+                  [:path {:d \"M0 0h10L5 6z\" :fill \"#161f27\"}]])
+   => url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'><path d='M0 0h10L5 6z' fill='%23161f27'/></svg>\")"
+  [hiccup]
+  (let [[tag & more] hiccup
+        [attrs children] (if (map? (first more))
+                           [(first more) (rest more)]
+                           [nil more])
+        root  (if (and (= "svg" (name tag))
+                       (not (contains? attrs :xmlns))
+                       (not (contains? attrs "xmlns")))
+                (into [tag (merge {:xmlns "http://www.w3.org/2000/svg"} attrs)]
+                      children)
+                hiccup)]
+    (str "url(\"data:image/svg+xml,"
+         (-> (hiccup->svg-str root)
+             (str/replace "%" "%25")
+             (str/replace "#" "%23")
+             (str/replace "\"" "%22")
+             (str/replace #"\r?\n" "%0A"))
+         "\")")))
+
 (defn css-comment [comment]
   (when-not (-> comment str str/blank?)
     (let [ml?     (util/multi-line-str? comment)
@@ -1553,7 +1606,7 @@
       (str "/*" pad comment pad "*/\n"))))
 
 (defn- css-ruleset-str [sel css-block-str]
-  (str (some-> sel (str " "))
+  (str (some-> sel normalized-selector (str " "))
        css-block-str))
 
 (defn rule* [sel m &form opts]
@@ -1982,13 +2035,6 @@
 (def ^:private css-selector-validator
   (m/validator ::schemas/css-selector))
 
-(defn- unordered-map?
-  "True if `m` is a hash map, which does not keep insertion order. Small
-   literal maps are array maps, which do."
-  [m]
-  #?(:clj  (instance? clojure.lang.PersistentHashMap m)
-     :cljs (instance? cljs.core/PersistentHashMap m)))
-
 (defn- cleaned-ruleset
   "[sel m] with the invalid style map entries of `m` removed, plus the removed
    entries, or nil if `sel` is not a selector or `m` is not a map."
@@ -2001,54 +2047,47 @@
 (defn- cleaned-block-at-rule-args
   "Sorts the args of a block at-rule into valid and invalid ones.
 
-   A string arg is kept as is. A map arg is a map of selectors to style maps.
-   Its rulesets are kept in map order, with invalid style map entries removed.
-   A [selector style-map] arg is treated the same as a one-entry map. Any other
-   arg is invalid.
+   A string arg is kept as is. A two-element vector is a [selector style-map]
+   ruleset, kept with its invalid style map entries removed. Any other arg,
+   such as a map, is invalid.
 
    Returns {:args <valid args> :invalid-args <invalid args> :rulesets <invalid
-   map entries> :evicted <removed style map entries as [k v] pairs>
-   :unordered <hash maps of rulesets, which may be out of order>}."
+   rulesets> :evicted <removed style map entries as [k v] pairs>}."
   [args]
   (reduce
    (fn [acc arg]
-     (let [entries (cond (map? arg)    (seq arg)
-                         (and (vector? arg)
-                              (= 2 (count arg))
-                              (css-selector-validator (first arg)))
-                         [arg])]
-       (cond
-         (string? arg)
-         (update acc :args conj arg)
+     (cond
+       (string? arg)
+       (update acc :args conj arg)
 
-         entries
-         (reduce (fn [acc entry]
-                   (if-let [{:keys [ruleset evicted]} (cleaned-ruleset entry)]
-                     (-> acc
-                         (update :args conj ruleset)
-                         (update :evicted into evicted))
-                     (update acc :rulesets conj (vec entry))))
-                 (cond-> acc
-                   (unordered-map? arg) (update :unordered conj arg))
-                 entries)
+       (and (vector? arg) (= 2 (count arg)))
+       (if-let [{:keys [ruleset evicted]} (cleaned-ruleset arg)]
+         (-> acc
+             (update :args conj ruleset)
+             (update :evicted into evicted))
+         (update acc :rulesets conj arg))
 
-         :else
-         (update acc :invalid-args conj arg))))
-   {:args [] :invalid-args [] :rulesets [] :evicted [] :unordered []}
+       :else
+       (update acc :invalid-args conj arg)))
+   {:args [] :invalid-args [] :rulesets [] :evicted []}
    args))
 
 (defn- block-at-rule-str
-  "Serializes a block at-rule from its prelude and its valid args."
+  "Serializes a block at-rule from its prelude and its valid args, which are
+   strings and cleaned [sel m] rulesets."
   [at-rule-id prelude args]
   (str at-rule-id
        (some->> prelude (str " "))
        (if (seq args)
          (str " {\n  "
               (->> args
-                   (mapv layer-arg)
+                   (mapv #(if (vector? %)
+                            (let [[sel m] %] (css-ruleset-str sel (css-block* m)))
+                            %))
                    (join+indent-strings "  "))
               "\n}")
          " {\n}")))
+
 
 (defn- block-at-rule*
   "Shared implementation of the block at-rule fns, such as `at-layer` and
@@ -2079,7 +2118,7 @@
         prelude-valid? (or no-prelude?
                            (boolean (prelude-valid? s statement?)))
 
-        {:keys [invalid-args rulesets evicted unordered]
+        {:keys [invalid-args rulesets evicted]
          valid-args :args}
         (cleaned-block-at-rule-args args)
 
@@ -2088,17 +2127,6 @@
                          (seq invalid-args)   (assoc :args invalid-args)
                          (seq rulesets)       (assoc :rulesets rulesets)
                          (seq evicted)        (assoc :style-map-entries evicted))]
-    (when (and validate? *warn-on-unordered-rulesets?* prelude-valid?)
-      (doseq [m unordered]
-        (report/report!
-         (with-location
-          {:jcss.report/type  :unordered-map
-           :jcss.report/level :warning
-           :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
-           :form              form
-           :count             (count m)
-           :outcome           :passed-through}
-          form))))
     (when (and validate? (seq invalid))
       (report/report!
        (with-location
@@ -2142,15 +2170,16 @@
    a layer name, or several separated by commas.
 
    [s & args]
-   A @layer block. `s` is a single layer name. Each arg is a map of selectors to style maps,
-   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
-   map order, then arg order. Invalid rulesets and style map entries are
-   reported and stripped.
+   A @layer block. `s` is a single layer name.
+   Each arg is a [selector style-map] vector, such as [\".foo\" {:color :red}],
+   or a string of CSS, such as the return value of `css`. Rules are serialized
+   in arg order. Invalid rulesets and style map entries are reported and
+   stripped.
 
    Returns nil, and reports, if the name is invalid."
   {:examples [{:desc  "Named layer with a rule"
                :forms '[[(at-layer "utilities"
-                                   {".padding-sm" {:padding "0.5rem"}})
+                                   [".padding-sm" {:padding "0.5rem"}])
                          "@layer utilities {
                            .padding-sm {
                              padding: 0.5rem;
@@ -2158,8 +2187,8 @@
                          }"]]}
               {:desc  "Named layer with multiple rules"
                :forms '[[(at-layer "base"
-                                   {"h1" {:font-size "2rem"}
-                                    "p" {:line-height "1.5"}})
+                                   ["h1" {:font-size "2rem"}]
+                                   ["p" {:line-height "1.5"}])
                          "@layer base {
                            h1 {
                              font-size: 2rem;
@@ -2170,7 +2199,7 @@
                          }"]]}
               {:desc  "Nested layer name"
                :forms '[[(at-layer "framework.layout"
-                                   {".grid" {:display :grid}})
+                                   [".grid" {:display :grid}])
                          "@layer framework.layout {
                            .grid {
                              display: grid;
@@ -2181,7 +2210,7 @@
                          "@layer reset, base, utilities;"]]}
               {:desc  "Named layer with a rule, dispatch from jcss.api/css"
                :forms '[[(css "@layer utilities"
-                              {".padding-sm" {:padding "0.5rem"}})
+                              [".padding-sm" {:padding "0.5rem"}])
                          "@layer utilities {
                            .padding-sm {
                              padding: 0.5rem;
@@ -2208,15 +2237,15 @@
 
    [s & args]
    `s` is a media query, such as \"print\" or \"(min-width: 768px)\".
-   Each arg is a map of selectors to style maps,
-   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
-   map order, then arg order. Invalid rulesets and style map entries are
-   reported and stripped.
+   Each arg is a [selector style-map] vector, such as [\".foo\" {:color :red}],
+   or a string of CSS, such as the return value of `css`. Rules are serialized
+   in arg order. Invalid rulesets and style map entries are reported and
+   stripped.
 
    Returns nil, and reports, if the media query is invalid."
   {:examples [{:desc  "With a min-width media query"
                :forms '[[(at-media "(min-width: 768px)"
-                                   {".container" {:max-width "720px"}})
+                                   [".container" {:max-width "720px"}])
                          "@media (min-width: 768px) {
                            .container {
                              max-width: 720px;
@@ -2224,7 +2253,7 @@
                          }"]]}
               {:desc  "With a print media type"
                :forms '[[(at-media "print"
-                                   {"body" {:font-size "10pt"}})
+                                   ["body" {:font-size "10pt"}])
                          "@media print {
                            body {
                              font-size: 10pt;
@@ -2232,7 +2261,7 @@
                          }"]]}
               {:desc  "With prefers-color-scheme"
                :forms '[[(at-media "(prefers-color-scheme: dark)"
-                                   {":root" {:--bg "#1a1a1a" :--text "white"}})
+                                   [":root" {:--bg "#1a1a1a" :--text "white"}])
                          "@media (prefers-color-scheme: dark) {
                            :root {
                              --bg: #1a1a1a;
@@ -2241,8 +2270,8 @@
                          }"]]}
               {:desc  "With multiple rules"
                :forms '[[(at-media "screen and (max-width: 600px)"
-                                   {"h1" {:font-size "1.5rem"}
-                                    "p" {:margin 0}})
+                                   ["h1" {:font-size "1.5rem"}]
+                                   ["p" {:margin 0}])
                          "@media screen and (max-width: 600px) {
                            h1 {
                              font-size: 1.5rem;
@@ -2253,7 +2282,7 @@
                          }"]]}
               {:desc  "With a min-width media query, dispatch from jcss.api/css"
                :forms '[[(css "@media (min-width: 768px)"
-                              {".container" {:max-width "720px"}})
+                              [".container" {:max-width "720px"}])
                          "@media (min-width: 768px) {
                            .container {
                              max-width: 720px;
@@ -2281,15 +2310,15 @@
 
    [s & args]
    `s` is a supports condition, such as \"(display: flex)\".
-   Each arg is a map of selectors to style maps,
-   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
-   map order, then arg order. Invalid rulesets and style map entries are
-   reported and stripped.
+   Each arg is a [selector style-map] vector, such as [\".foo\" {:color :red}],
+   or a string of CSS, such as the return value of `css`. Rules are serialized
+   in arg order. Invalid rulesets and style map entries are reported and
+   stripped.
 
    Returns nil, and reports, if the condition is invalid."
   {:examples [{:desc  "Basic property support check"
                :forms '[[(at-supports "(display: flex)"
-                                      {".flex-container" {:display "flex"}})
+                                      [".flex-container" {:display "flex"}])
                          "@supports (display: flex) {
                            .flex-container {
                              display: flex;
@@ -2297,7 +2326,7 @@
                          }"]]}
               {:desc  "With the not operator"
                :forms '[[(at-supports "not (display: grid)"
-                                      {".layout" {:display "flex"}})
+                                      [".layout" {:display "flex"}])
                          "@supports not (display: grid) {
                            .layout {
                              display: flex;
@@ -2305,7 +2334,7 @@
                          }"]]}
               {:desc  "With combined conditions"
                :forms '[[(at-supports "(display: table-cell) and (display: list-item)"
-                                      {".cell" {:display "table-cell"}})
+                                      [".cell" {:display "table-cell"}])
                          "@supports (display: table-cell) and (display: list-item) {
                            .cell {
                              display: table-cell;
@@ -2313,7 +2342,7 @@
                          }"]]}
               {:desc  "With a selector() function"
                :forms '[[(at-supports "selector(:has(a))"
-                                      {".card" {:display "grid"}})
+                                      [".card" {:display "grid"}])
                          "@supports selector(:has(a)) {
                            .card {
                              display: grid;
@@ -2321,7 +2350,7 @@
                          }"]]}
               {:desc  "Basic property support check, dispatch from jcss.api/css"
                :forms '[[(css "@supports (display: flex)"
-                              {".flex-container" {:display "flex"}})
+                              [".flex-container" {:display "flex"}])
                          "@supports (display: flex) {
                            .flex-container {
                              display: flex;
@@ -2350,15 +2379,15 @@
    [s & args]
    `s` is a container query, with an optional container name before it, such
    as \"(width > 400px)\" or \"sidebar (width > 400px)\".
-   Each arg is a map of selectors to style maps,
-   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
-   map order, then arg order. Invalid rulesets and style map entries are
-   reported and stripped.
+   Each arg is a [selector style-map] vector, such as [\".foo\" {:color :red}],
+   or a string of CSS, such as the return value of `css`. Rules are serialized
+   in arg order. Invalid rulesets and style map entries are reported and
+   stripped.
 
    Returns nil, and reports, if the container query is invalid."
   {:examples [{:desc  "With a <size-query>"
                :forms '[[(at-container "(width > 400px)"
-                                       {"h2" {:font-size "1.5em"}})
+                                       ["h2" {:font-size "1.5em"}])
                          "@container (width > 400px) {
                            h2 {
                              font-size: 1.5em;
@@ -2366,7 +2395,7 @@
                          }"]]}
               {:desc  "With an optional <container-name>"
                :forms '[[(at-container "tall (height > 30rem)"
-                                       {"p" {:line-height 1.6}})
+                                       ["p" {:line-height 1.6}])
                          "@container tall (height > 30rem) {
                            p {
                              line-height: 1.6;
@@ -2374,7 +2403,7 @@
                          }"]]}
               {:desc  "With a style query"
                :forms '[[(at-container "card style(--responsive: true)"
-                                       {".title" {:font-size "2rem"}})
+                                       [".title" {:font-size "2rem"}])
                          "@container card style(--responsive: true) {
                            .title {
                              font-size: 2rem;
@@ -2382,7 +2411,7 @@
                          }"]]}
               {:desc  "With a <size-query>, dispatch from jcss.api/css"
                :forms '[[(css "@container (width > 400px)"
-                              {"h2" {:font-size "1.5em"}})
+                              ["h2" {:font-size "1.5em"}])
                          "@container (width > 400px) {
                            h2 {
                              font-size: 1.5em;
@@ -2914,16 +2943,16 @@
    [s & args]
    `s` is a scope root in parentheses, with an optional scope limit, such as
    \"(.card)\" or \"(.card) to (.content)\".
-   Each arg is a map of selectors to style maps,
-   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
-   map order, then arg order. Invalid rulesets and style map entries are
-   reported and stripped.
+   Each arg is a [selector style-map] vector, such as [\".foo\" {:color :red}],
+   or a string of CSS, such as the return value of `css`. Rules are serialized
+   in arg order. Invalid rulesets and style map entries are reported and
+   stripped.
 
    Returns nil, and reports, if the prelude is invalid."
   {:examples [{:desc  "Basic scope with a root selector"
                :forms '[[(at-scope "(.article-body)"
-                                   {"img" {:border           "5px solid black"
-                                           :background-color "goldenrod"}})
+                                   ["img" {:border           "5px solid black"
+                                           :background-color "goldenrod"}])
                          "@scope (.article-body) {
                            img {
                              background-color: goldenrod;
@@ -2932,7 +2961,7 @@
                          }"]]}
               {:desc  "Donut scope with root and limit"
                :forms '[[(at-scope "(.article-body) to (figure)"
-                                   {"img" {:border "5px solid black"}})
+                                   ["img" {:border "5px solid black"}])
                          "@scope (.article-body) to (figure) {
                            img {
                              border: 5px solid black;
@@ -2940,8 +2969,8 @@
                          }"]]}
               {:desc  "Using the :scope pseudo-class"
                :forms '[[(at-scope "(.feature)"
-                                   {":scope" {:background "rebeccapurple"
-                                              :color      "antiquewhite"}})
+                                   [":scope" {:background "rebeccapurple"
+                                              :color      "antiquewhite"}])
                          "@scope (.feature) {
                            :scope {
                              background: rebeccapurple;
@@ -2950,7 +2979,7 @@
                          }"]]}
               {:desc  "Basic scope with a root selector, dispatch from jcss.api/css"
                :forms '[[(css "@scope (.card)"
-                              {"img" {:border "1px solid black"}})
+                              ["img" {:border "1px solid black"}])
                          "@scope (.card) {
                            img {
                              border: 1px solid black;
@@ -2987,13 +3016,13 @@
   "Returns a serialized @starting-style at-rule.
 
    [& args]
-   Each arg is a map of selectors to style maps,
-   such as {\".foo\" {:color :red}}, or a string of CSS. Rules are serialized in
-   map order, then arg order. Invalid rulesets and style map entries are
-   reported and stripped."
+   Each arg is a [selector style-map] vector, such as [\".foo\" {:color :red}],
+   or a string of CSS, such as the return value of `css`. Rules are serialized
+   in arg order. Invalid rulesets and style map entries are reported and
+   stripped."
   {:examples [{:desc  "Set starting values for a transition on first render"
                :forms '[[(at-starting-style
-                          {"#target" {:background-color "transparent"}})
+                          ["#target" {:background-color "transparent"}])
                          "@starting-style {
                            #target {
                              background-color: transparent;
@@ -3001,8 +3030,8 @@
                          }"]]}
               {:desc  "Animate a popover on open"
                :forms '[[(at-starting-style
-                          {"[popover]:popover-open" {:opacity   "0"
-                                                     :transform "scaleX(0)"}})
+                          ["[popover]:popover-open" {:opacity   "0"
+                                                     :transform "scaleX(0)"}])
                          "@starting-style {
                            [popover]:popover-open {
                              opacity: 0;
@@ -3011,7 +3040,7 @@
                          }"]]}
               {:desc  "Set starting values, dispatch from jcss.api/css"
                :forms '[[(css "@starting-style"
-                              {"#target" {:background-color "transparent"}})
+                              ["#target" {:background-color "transparent"}])
                          "@starting-style {
                            #target {
                              background-color: transparent;

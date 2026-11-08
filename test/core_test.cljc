@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition at-font-feature-values at-import at-namespace at-charset stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition at-font-feature-values at-import at-namespace at-charset stylesheet svg-data-url #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -309,9 +309,6 @@
   (testing "nested p"
     (is (=
          (css ".foo" {"& p" {:color :red}})
-         ".foo {\n  & p {\n    color: red;\n  }\n}"))
-    (is (=
-         (css ".foo" {:&_p {:color :red}})
          ".foo {\n  & p {\n    color: red;\n  }\n}")))
 
   (testing "nesting selector after a compound selector"
@@ -323,7 +320,7 @@
          ".foo {\n  .bar& {\n    color: red;\n  }\n}")))
 
   (testing "nesting selector glued to a type selector is an invalid entry"
-    (doseq [k [:&p "&p" :&-foo :&li>p]]
+    (doseq [k [:&p "&p" :&-foo :&li>p :&_p "&_p"]]
       (is (=
            (:result (capture (css ".foo" {:color :red k {:color :gold}})))
            ".foo {\n  color: red;\n}")
@@ -504,6 +501,56 @@
   (is (= (css "#s" {"& .\\37C 1" {:outline-width :0px}})
          "#s {\n  & .\\37C 1 {\n    outline-width: 0px;\n  }\n}")))
 
+(deftest underscores
+  (testing "_ in a keyword selector key is used as is"
+    (is (= (css ".a" {:&.card__title {:color :red}})
+           ".a {\n  &.card__title {\n    color: red;\n  }\n}")))
+
+  (testing "_ in a string selector key is used as is"
+    (is (= (css ".card" {"& .card__title"            {:color :red}
+                         "&[data-state=\"is_open\"]" {:color :blue}})
+           ".card {\n  & .card__title {\n    color: red;\n  }\n  &[data-state=\"is_open\"] {\n    color: blue;\n  }\n}")))
+
+  (testing "_ in a custom property name is used as is"
+    (is (= (css ".a" {:--gap_2X :4px})
+           ".a {\n  --gap_2X: 4px;\n}"))))
+
+(deftest svg-data-url-test
+  (testing "adds xmlns, single-quotes attrs, encodes #"
+    (is (= (svg-data-url [:svg {:viewBox "0 0 10 6"}
+                          [:path {:d "M0 0h10L5 6z" :fill "#161f27"}]])
+           "url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'><path d='M0 0h10L5 6z' fill='%23161f27'/></svg>\")")))
+
+  (testing "keeps an existing xmlns, splices seqs, skips nil and false attrs"
+    (is (= (svg-data-url [:svg {:xmlns "http://www.w3.org/2000/svg"}
+                          [:g {:fill nil :hidden false :stroke :red}
+                           (for [i (range 2)] [:circle {:r i}])]])
+           "url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><g stroke='red'><circle r='0'/><circle r='1'/></g></svg>\")")))
+
+  (testing "escapes text and attr values, and encodes % and double quotes"
+    (is (= (svg-data-url [:svg {:xmlns "x"} [:text {:font-family "a\"b"} "50% <b>"]])
+           "url(\"data:image/svg+xml,<svg xmlns='x'><text font-family='a%22b'>50%25 &lt;b&gt;</text></svg>\")")))
+
+  (testing "works as a css value"
+    (is (= (css ".a" {:background-image (svg-data-url [:svg {:xmlns "x"}])})
+           ".a {\n  background-image: url(\"data:image/svg+xml,<svg xmlns='x'/>\");\n}"))))
+
+(deftest multi-line-selectors
+  (testing "a selector list that spans lines prints one selector per line"
+    (is (= (css "#a,
+                 #b > .c" {:flex 1})
+           "#a,\n#b > .c {\n  flex: 1;\n}")))
+
+  (testing "in a block at-rule"
+    (is (= (css "@media print" ["#a,
+                                 #b" {:flex 1}])
+           "@media print {\n  #a,\n  #b {\n    flex: 1;\n  }\n}")))
+
+  (testing "as a nested selector"
+    (is (= (css "#s" {"& .a,
+                       & .b" {:color :red}})
+           "#s {\n  & .a,\n  & .b {\n    color: red;\n  }\n}"))))
+
 (deftest stylesheet-test
   (testing "rulesets are separated by a blank line, comments hug the next arg"
     (is (= (stylesheet (css-comment "Base")
@@ -619,59 +666,46 @@
     (is (= (css "@layer reset, base")
            "@layer reset, base;")))
 
-  (testing "at-layer, map of rulesets keeps map order"
-    (is (= (at-layer "base" {".zeta" {:c :red} ".alpha" {:c :blue}})
+  (testing "at-layer, rulesets in arg order"
+    (is (= (at-layer "base" [".zeta" {:c :red}] [".alpha" {:c :blue}])
            "@layer base {\n  .zeta {\n    color: red;\n  }\n  .alpha {\n    color: blue;\n  }\n}")))
 
-  (testing "at-layer, maps and strings mixed, in arg order"
-    (is (= (at-layer "base" {".a" {:c :red}} (css ".b" {:c :blue}))
+  (testing "at-layer, vectors and strings mixed, in arg order"
+    (is (= (at-layer "base" [".a" {:c :red}] (css ".b" {:c :blue}))
            "@layer base {\n  .a {\n    color: red;\n  }\n  .b {\n    color: blue;\n  }\n}")))
 
   (testing "invalid-args, at-layer, ruleset with a bad selector"
-    (is (= (capture (at-layer "base" {"{}" {:c :red} ".a" {:c :blue}}))
+    (is (= (capture (at-layer "base" ["{}" {:c :red}] [".a" {:c :blue}]))
            '{:result "@layer base {\n  .a {\n    color: blue;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-layer
-               :form (at-layer "base" {"{}" {:c :red} ".a" {:c :blue}})
+               :form (at-layer "base" ["{}" {:c :red}] [".a" {:c :blue}])
                :invalid {:rulesets [["{}" {:c :red}]]}
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-layer, bad style map entry in a ruleset"
-    (is (= (capture (at-layer "base" {".a" {:c:p :red :c :blue}}))
+    (is (= (capture (at-layer "base" [".a" {:c:p :red :c :blue}]))
            '{:result "@layer base {\n  .a {\n    color: blue;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-layer
-               :form (at-layer "base" {".a" {:c:p :red :c :blue}})
+               :form (at-layer "base" [".a" {:c:p :red :c :blue}])
                :invalid {:style-map-entries [[:c:p :red]]}
                :outcome :stripped}]})))
 
-  (testing "at-layer, hash map of rulesets is not reported by default"
-    (let [m (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))]
-      (is (empty? (:reports (capture (at-layer "base" m)))))))
-
-  (testing "unordered-map, at-layer, hash map of rulesets, when opted in"
-    (let [m        (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))
-          {:keys [reports]} (binding [jcss.api/*warn-on-unordered-rulesets?* true]
-                              (capture (at-layer "base" m)))]
-      (is (= (mapv #(dissoc % :form) reports)
-             '[{:jcss.report/type :unordered-map
-                :jcss.report/level :warning
-                :fn jcss.api/at-layer
-                :count 20
-                :outcome :passed-through}]))))
-
-  (testing "at-layer, array-map of rulesets is not reported, when opted in"
-    (let [m (apply array-map (mapcat (fn [i] [(str ".r" i) {:c :red}]) (range 20)))]
-      (is (empty? (:reports (binding [jcss.api/*warn-on-unordered-rulesets?* true]
-                              (capture (at-layer "base" m))))))))
-
-  (testing "at-layer, vector arg is still accepted"
-    (is (= (at-layer "base" [".a" {:c :red}])
-           "@layer base {\n  .a {\n    color: red;\n  }\n}")))
+  (testing "invalid-args, at-layer, map arg"
+    (is (= (capture (at-layer "base" {".a" {:c :red}} [".b" {:c :blue}]))
+           '{:result "@layer base {\n  .b {\n    color: blue;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-layer
+               :form (at-layer "base" {".a" {:c :red}} [".b" {:c :blue}])
+               :invalid {:args [{".a" {:c :red}}]}
+               :outcome :stripped}]})))
 
   (testing "invalid-args, at-layer, bad style map entry in a nested css call"
     (is (= (capture (at-layer "base" (css ".foo" {:c:p :red :c :blue})))
@@ -696,13 +730,13 @@
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-layer, ruleset value is not a style map"
-    (is (= (capture (at-layer "base" {:color :red} (css ".a" {:c :red})))
+    (is (= (capture (at-layer "base" [:color :red] (css ".a" {:c :red})))
            '{:result "@layer base {\n  .a {\n    color: red;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-layer
-               :form (at-layer "base" {:color :red} ".a {\n  color: red;\n}")
+               :form (at-layer "base" [:color :red] ".a {\n  color: red;\n}")
                :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
@@ -767,9 +801,8 @@
                 (at-layer "base" (css ".foo" {:c:p :red}))
                 (at-layer "base" 42)
                 (at-layer "1base" 42 (css ".foo" {:c:p :red}))
-                (at-layer "base" {"{}" {:c :red}})
-                (binding [jcss.api/*warn-on-unordered-rulesets?* true]
-                  (at-layer "base" (into {} (map (fn [i] [(str ".r" i) {:c :red}])) (range 20))))
+                (at-layer "base" ["{}" {:c :red}])
+                (at-layer "base" {".a" {:c :red}})
                 (at-layer :base)
                 (css "@layer 1base" 42)))]
       (is (report/valid-report? r)
@@ -842,13 +875,13 @@
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-media, ruleset value is not a style map"
-    (is (= (capture (at-media "print" {:color :red} (css ".a" {:c :red})))
+    (is (= (capture (at-media "print" [:color :red] (css ".a" {:c :red})))
            '{:result "@media print {\n  .a {\n    color: red;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-media
-               :form (at-media "print" {:color :red} ".a {\n  color: red;\n}")
+               :form (at-media "print" [:color :red] ".a {\n  color: red;\n}")
                :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
@@ -959,13 +992,13 @@
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-supports, ruleset value is not a style map"
-    (is (= (capture (at-supports "(display: flex)" {:color :red} (css ".a" {:c :red})))
+    (is (= (capture (at-supports "(display: flex)" [:color :red] (css ".a" {:c :red})))
            '{:result "@supports (display: flex) {\n  .a {\n    color: red;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-supports
-               :form (at-supports "(display: flex)" {:color :red} ".a {\n  color: red;\n}")
+               :form (at-supports "(display: flex)" [:color :red] ".a {\n  color: red;\n}")
                :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
@@ -1053,13 +1086,13 @@
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-container, ruleset value is not a style map"
-    (is (= (capture (at-container "(width > 400px)" {:color :red} (css ".a" {:c :red})))
+    (is (= (capture (at-container "(width > 400px)" [:color :red] (css ".a" {:c :red})))
            '{:result "@container (width > 400px) {\n  .a {\n    color: red;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-container
-               :form (at-container "(width > 400px)" {:color :red} ".a {\n  color: red;\n}")
+               :form (at-container "(width > 400px)" [:color :red] ".a {\n  color: red;\n}")
                :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
@@ -1162,13 +1195,13 @@
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-scope, ruleset value is not a style map"
-    (is (= (capture (at-scope "(.card)" {:color :red} (css ".a" {:c :red})))
+    (is (= (capture (at-scope "(.card)" [:color :red] (css ".a" {:c :red})))
            '{:result "@scope (.card) {\n  .a {\n    color: red;\n  }\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-scope
-               :form (at-scope "(.card)" {:color :red} ".a {\n  color: red;\n}")
+               :form (at-scope "(.card)" [:color :red] ".a {\n  color: red;\n}")
                :invalid {:rulesets [[:color :red]]}
                :outcome :stripped}]})))
 
@@ -1216,13 +1249,13 @@
                :outcome :stripped}]})))
 
   (testing "invalid-args, at-starting-style, ruleset value is not a style map"
-    (is (= (capture (at-starting-style {:opacity 0}))
+    (is (= (capture (at-starting-style [:opacity 0]))
            '{:result "@starting-style {\n}"
              :reports
              [{:jcss.report/type :invalid-args
                :jcss.report/level :warning
                :fn jcss.api/at-starting-style
-               :form (at-starting-style {:opacity 0})
+               :form (at-starting-style [:opacity 0])
                :invalid {:rulesets [[:opacity 0]]}
                :outcome :stripped}]})))
 
@@ -2084,7 +2117,7 @@
 #_(print-css+
    "nested rule"
    (css "@layer foo"
-         {".bar" {:color :black}}))
+         [".bar" {:color :black}]))
 
 #_(css "@keyframes foo"
         {:10%  {:color :red}

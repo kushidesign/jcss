@@ -49,6 +49,8 @@
   (alts-zero-or-more (str css-prop-stack-allowables
                           "\\(\\[\\'\"\\=\\~\\^\\]\\)\\,"
                           " \\&"
+                          ;; a selector list can span lines
+                          "\\n\\r\\t"
                           "\\\\"
                           "\\u0080-\\uFFFF")))
 
@@ -67,17 +69,17 @@
   (re-pattern-be css-prop-stack-re-base))
 
 (def nesting-selector-glued-to-ident-re
-  "Matches `&` immediately followed by an identifier-start char, e.g. `&p`
-   or `&-foo`. Invalid in CSS nesting, because a type selector must come
-   first in a compound selector. `_` is excluded because it hydrates to a
-   space (`&_p` => `& p`)."
-  #"&[a-zA-Z\-\u0080-\uFFFF]")
+  "Matches `&` immediately followed by an identifier-start char, e.g. `&p`,
+   `&_p` or `&-foo`. Invalid in CSS nesting, because a type selector must
+   come first in a compound selector."
+  #"&[a-zA-Z_\-\u0080-\uFFFF]")
 
 
 ;; ## Helper regexps -----------------------------------------------------------
 
 (def css-selector-re-base
-  (str (alts-one-or-more css-selector-first-char-allowables) ".*"))
+  ;; [\\s\\S] rather than ., so a selector list can span lines
+  (str (alts-one-or-more css-selector-first-char-allowables) "[\\s\\S]*"))
 
 (def css-selector-re
   (re-pattern-be css-selector-re-base))
@@ -811,20 +813,16 @@
      ;; An arg to a block at-rule fn such as `at-layer`, after the prelude.
      ::block-at-rule-arg
      [:or
-      [:fn {:desc     (str "A map of CSS selectors to style maps. The rules are"
-                           " serialized in map order.")
-            :examples [{".foo" {:color :red}
-                        "h1"   {:font-size :2rem}}]}
-       map?]
+      [:fn {:desc     "A CSS selector and a style map, as a two-element vector"
+            :examples [[".foo" {:color :red}]
+                       ["h1" {:font-size :2rem}]]}
+       #(m/validate ::css-rule-tuple % {:registry registry})]
       [:fn {:desc     "A string of CSS, such as the return value of `css` or another at-rule fn"
             :examples ['(css ".foo" {:color :red})
                        '(at-media "print" (css "body" {:font-size :10pt}))]}
-       string?]
-      ;; Still accepted, but not shown in warnings, so warnings only suggest
-      ;; calls to `css`.
-      [:fn #(m/validate ::css-rule-tuple % {:registry registry})]]
+       string?]]
 
-     ;; An entry in a map arg to a block at-rule fn.
+     ;; A [selector style-map] arg to a block at-rule fn.
      ::block-at-rule-ruleset
      [:fn {:desc     "A CSS selector and a style map"
            :examples [[".foo" {:color :red}]

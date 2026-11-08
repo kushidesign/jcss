@@ -29,23 +29,18 @@ decisions, and known gaps.
 
 - `rule` is deprecated. Use `css`. Internal callers use the private `ruleset*`.
 - Block at-rules (`at-layer`, `at-media`, `at-supports`, `at-container`,
-  `at-scope`, `at-starting-style`) take a prelude and any number of args. The
-  documented arg is a map of selectors to style maps, e.g.
-  `(css "@starting-style" {"#target" {:background-color "transparent"}})`.
-  A string of CSS, such as a nested `css` call, also works, and so does a
-  `[selector style-map]` vector, which is not shown in docs or warnings.
-- The top-level keys of a ruleset map are selectors, so they are not
-  reordered the way properties are. Rules are serialized in map order, then
-  arg order. Each style map is still ordered as usual.
-- The `:unordered-map` warning is opt-in, off by default. Bind
-  `jcss.api/*warn-on-unordered-rulesets?*` to true to get it. It fires when a
-  ruleset map passed to a block at-rule is a hash map, since a hash map does
-  not keep insertion order. Only those top-level ruleset maps are checked,
-  never style maps. The check is on the map's type, not a count, so it
-  follows whatever limit the running Clojure uses for array maps. An
-  `array-map` is never reported.
-- A bad ruleset in a map, such as a bad selector key or a value that is not a
-  map, is reported under `:rulesets` and stripped.
+  `at-scope`, `at-starting-style`) take a prelude and any number of args. Each
+  arg is a `[selector style-map]` vector, e.g.
+  `(css "@starting-style" ["#target" {:background-color "transparent"}])`, or
+  a string of CSS, such as a nested `css` call. This is the same convention as
+  `stylesheet` args.
+- Rules are serialized in arg order. Each style map is still ordered as usual.
+- A map of selectors to style maps is not accepted. It was, until rule order
+  turned out to depend on the map type: a hash map does not keep insertion
+  order, and a literal map becomes a hash map past 8 entries. A map arg is
+  reported under `:args` and stripped.
+- A bad ruleset vector, such as one with a bad selector or a value that is not
+  a map, is reported under `:rulesets` and stripped.
 - Block at-rules share `block-at-rule*` in `jcss.api`. Each one supplies a
   small config: symbol, `:invalid` key for a bad prelude, a prelude check, and
   an optional statement form.
