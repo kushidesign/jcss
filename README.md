@@ -1,8 +1,11 @@
 Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support of this work during the 2024 Q3 funding cycle.
 
+<br>
+<br>
+
 # JCSS
 
-`JCSS` provides an idiomatic syntax for writing CSS in Clojure dialects.
+`JCSS` offers an idiomatic syntax for writing CSS in Clojure dialects.
 
 It is a general purpose library with a focus on simplicity, flexibility, and performance.
 
@@ -358,6 +361,56 @@ If you want to use keywords with the above example, you can use underscores in p
 (css .foo 
     {:color   :silver
      :&_span  {:color :red}})
+```
+
+`&` can also come after a selector, which matches an element that is both the parent and the selector. `p&` and `.bar&` are valid because the element name or class comes first:
+```Clojure
+(css .foo 
+    {:p&    {:color :black}
+     :.bar& {:color :red}})
+```
+Produces:
+```css
+.foo {
+  p& {
+    color: black;
+  }
+  .bar& {
+    color: red;
+  }
+}
+;; matches <p class="foo"> and <div class="foo bar">
+```
+
+Compare with a space, which makes a descendant selector. Here `&` can appear anywhere in the selector:
+```Clojure
+(css .foo 
+    {"a & .gold" {:color :gold}})
+```
+Produces:
+```css
+.foo {
+  a & .gold {
+    color: gold;
+  }
+}
+;; matches <a><div class="foo"><span class="gold"></span></div></a>
+```
+
+With keywords, you can use underscores for the spaces, for example `:a_&_.gold`.
+
+The following examples are invalid and will be reported and removed from the output, because an element name or a hyphen cannot directly follow `&`:
+```Clojure
+(css .foo 
+    {:color :silver
+     :&p    {:color :black}
+     :&-bar {:color :red}})
+```
+Produces:
+```css
+.foo {
+  color: silver;
+}
 ```
 
 You can nest as deep as you want:

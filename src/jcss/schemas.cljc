@@ -85,7 +85,8 @@
   (re-pattern-be css-identifier-name-re-base))
 
 (def css-identifier-name-for-at-layer-re
-  (re-pattern-be (str css-identifier-name-re-base "(?!\\." css-identifier-name-re-base ")*")))
+  (re-pattern-be (str css-identifier-name-re-base
+                      "(?:\\." css-identifier-name-re-base ")*")))
 
 (def at-rule-re
   #"^at-.+$")
@@ -244,7 +245,11 @@
       css-identifier-name-re]
 
      ::at-layer-name
-     [:re {:examples ["@layer foo" "@layer foo.bar"]}
+     [:re {:desc     (str "A valid CSS identifier name, or several joined with"
+                          " dots for a nested layer."
+                          "\n"
+                          "- Satisfies: " css-identifier-name-for-at-layer-re)
+           :examples ["base" "framework.layout"]}
       css-identifier-name-for-at-layer-re]
 
 ;; ## Schemas for css-values -----------------------------------------------
@@ -522,6 +527,17 @@
       :string
       [:+ any?]]
 
+     ;; An arg to a block at-rule fn such as `at-layer`, after the prelude.
+     ::block-at-rule-arg
+     [:or
+      [:fn {:desc     "A string of CSS, such as the return value of `css` or another at-rule fn"
+            :examples ['(css ".foo" {:color :red})
+                       '(at-media "print" ["body" {:font-size :10pt}])]}
+       string?]
+      ;; Still accepted, but not shown in warnings, so warnings only suggest
+      ;; calls to `css`.
+      [:fn #(m/validate ::css-rule-tuple % {:registry registry})]]
+
      ::block-at-rule
      [:cat
       [:enum 'at-layer 'at-media 'at-container 'at-scope]
@@ -544,13 +560,11 @@
 
      ::css-args-schema-loose
      [:orn ;; order matters - :at-rules need to come before ruleset
-      {:examples ['(rule ".foo" {:color :red})
-                  '(rule {:comment "my ruleset"}
-                         ".foo"
-                         {:&:hover {:color :black}})
+      {:examples ['(css ".foo" {:color :red})
+                  '(css ".foo" {:&:hover {:color :black}})
                   '(at-layer "foo"
-                             (rule ".bar" {:color :black})
-                             (rule ".baz" {:margin :2px}))
+                             (css ".bar" {:color :black})
+                             (css ".baz" {:margin :2px}))
                   '(css "@keyframes fade"
                         {:from {:opacity 0}
                          :to   {:opacity 1}})]}

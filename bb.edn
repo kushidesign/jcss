@@ -28,9 +28,9 @@
   test:cljs     {:doc  "Run tests in cljs, with shadow-cljs and karma"
                  :task (shell "npm" "test")} 
 
-  snapshot      {:doc  "Update ^:snapshot deftest expected values in place. Args: [f-sym ns-sym], defaults to jcss.api/rule core-test."
+  snapshot      {:doc  "Update ^:snapshot deftest expected values in place. Args: [f-sym ns-sym], defaults to jcss.api/css core-test."
                  :task (apply clojure "-M:test:snapshot" (or (seq *command-line-args*)
-                                                        ["jcss.api/rule" "core-test"]))}
+                                                        ["jcss.api/css" "core-test"]))}
 
   reports       {:doc  "Show the report data and the default printed warning for each invalid-args test case. Optional arg filters by testing label."
                  :task (apply clojure "-M:test:reports" *command-line-args*)}

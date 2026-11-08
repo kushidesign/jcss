@@ -307,6 +307,16 @@
    display"
   (humanized-schema-properties-collection ::schemas/at-keyframes-name))
 
+(def at-layer-name-specs
+  "All the relevant subforms within the at-layer-name schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/at-layer-name))
+
+(def block-at-rule-arg-specs
+  "All the relevant subforms within the block-at-rule-arg schema, humanized for
+   display"
+  (humanized-schema-properties-collection ::schemas/block-at-rule-arg))
+
 (def at-rule-selector-specs
   "All the relevant subforms within the at-rule-selector schema, humanized for
    display"
@@ -621,7 +631,20 @@
                                                    [:br]
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
-                                                                  "No CSS will be returned without a valid @keyframes name.")]])}})
+                                                                  "No CSS will be returned without a valid @keyframes name.")]])}
+   :layer-name     {:label                 "Invalid @layer name:"
+                    :examples-values-label "Each @layer name must satisfy:"
+                    :humanized-examples    at-layer-name-specs
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  (str "No CSS will be returned without a valid @layer name."
+                                                                       "\n"
+                                                                       "A @layer block takes a single name. A @layer statement"
+                                                                       "\n"
+                                                                       "with no rules takes one or more names, separated by commas."))]])}})
 
 (defmethod report/render :invalid-args
   [{fq-fn-sym :fn
@@ -646,6 +669,13 @@
        {:coll                (:top-level-keys invalid)
         :margin-inline-start margin-inline-start})
 
+      (invalid-values-section
+       {:coll                  (:args invalid)
+        :label                 "Invalid args:"
+        :examples-values-label "Each arg after the name must satisfy one of:"
+        :humanized-examples    block-at-rule-arg-specs
+        :margin-inline-start   margin-inline-start})
+
       (invalid-style-map-entries-section
        {:coll                (:style-map-entries invalid)
         :margin-inline-start margin-inline-start})
@@ -653,7 +683,9 @@
       [:br]
       [:p
        (str (when display-emojis? "👻 ")
-            "Invalids in the style map will be stripped.")]))))
+            (if (:args invalid)
+              "Invalid args and invalids in the style map will be stripped."
+              "Invalids in the style map will be stripped."))]))))
 
 (defmethod report/render :schema-mismatch
   [{:keys [schema form invalid new-style-map]
@@ -1298,31 +1330,36 @@
 
 
 
-(defn ^:public rule
-  "Accepts a selector and a style-map.
+(defn- ruleset*
+  "Returns a serialized css ruleset, with selector and potentially nested css
+   block. Invalid style map entries are reported and stripped.
 
-   Returns a serialized css ruleset, with selector and potentially nested css
-   block.
+   `opts` controls how the call is labeled in the validation report, see
+   `at-keyframes`. Defaults to labeling the call as `jcss.api/rule`."
+  [sel m {:keys [form fq-fn-sym]}]
+  (let [sel             (as-str sel)
+        validation-form (list 'rule sel m)
+        m               (if (or (not validate?)
+                                (m/validate ::schemas/ruleset validation-form))
+                          m
+                          (cleaned-map
+                           {:m              m
+                            :id-name        sel
+                            :id-kind        :selector
+                            :form           (or form validation-form)
+                            :fq-fn-sym      (or fq-fn-sym 'jcss.api/rule)
+                            :name-validator (m/validator ::schemas/css-selector)}))]
+    (css-ruleset-str sel (css-block* m))))
 
-   Examples:
-   <Add some examples>"
+(defn rule
+  "Deprecated. Use `css` instead, e.g. (css \".foo\" {:color :red}).
+
+   Accepts a selector and a style-map. Returns a serialized css ruleset."
+  {:deprecated true}
   ([sel m]
-   (rule sel m nil))
+   (ruleset* sel m nil))
   ([sel m opts]
-   #_(rule* sel m (list 'rule sel m) opts)
-
-   (let [sel  (as-str sel)
-         form (list 'rule sel m)
-         m    (if (or (not validate?) (m/validate ::schemas/ruleset form))
-                m
-                (cleaned-map
-                 {:m              m
-                  :id-name        sel
-                  :id-kind        :selector
-                  :form           form
-                  :fq-fn-sym      'jcss.api/rule
-                  :name-validator (m/validator ::schemas/css-selector)}))]
-     (css-ruleset-str sel (css-block* m)))))
+   (ruleset* sel m opts)))
 
 
 #_(defn ^:public rule
@@ -1577,19 +1614,115 @@
                  "\n}")))))))
 
 
+(def ^:private at-layer-name-validator
+  (m/validator ::schemas/at-layer-name))
+
+(def ^:private css-selector-validator
+  (m/validator ::schemas/css-selector))
+
+(defn- cleaned-block-at-rule-args
+  "Sorts the args of a block at-rule into valid and invalid ones.
+
+   A string arg is kept as is. A [selector style-map] arg is kept with its
+   invalid style map entries removed. Any other arg is invalid.
+
+   Returns {:args <valid args> :invalid-args <invalid args> :evicted <removed
+   style map entries as [k v] pairs>}."
+  [args]
+  (reduce
+   (fn [acc arg]
+     (cond
+       (string? arg)
+       (update acc :args conj arg)
+
+       (and (vector? arg)
+            (= 2 (count arg))
+            (css-selector-validator (first arg))
+            (map? (second arg)))
+       (let [[sel m]                  arg
+             {:keys [result evicted]} (with-invalid-style-map-entries-removed m)]
+         (-> acc
+             (update :args conj [sel result])
+             (update :evicted into evicted)))
+
+       :else
+       (update acc :invalid-args conj arg)))
+   {:args [] :invalid-args [] :evicted []}
+   args))
+
+(defn- block-at-rule-str
+  "Serializes a block at-rule from its prelude and its valid args."
+  [at-rule-id prelude args]
+  (str at-rule-id
+       " "
+       prelude
+       (if (seq args)
+         (str " {\n  "
+              (->> args
+                   (mapv layer-arg)
+                   (join+indent-strings "  "))
+              "\n}")
+         " {\n}")))
+
+(defn- at-layer*
+  "Implementation of `at-layer`. See `at-keyframes` for `opts`."
+  [s args {:keys [form fq-fn-sym]}]
+  (let [form        (or form (apply list 'at-layer s args))
+        names       (when (string? s)
+                      (map str/trim (str/split s #",")))
+        statement?  (empty? args)
+        name-valid? (and (seq names)
+                         (or statement? (= 1 (count names)))
+                         (every? at-layer-name-validator names))
+
+        {:keys [invalid-args evicted]
+         valid-args :args}
+        (cleaned-block-at-rule-args args)
+
+        invalid     (cond-> {}
+                      (not name-valid?) (assoc :layer-name [s])
+                      (seq invalid-args) (assoc :args invalid-args)
+                      (seq evicted)      (assoc :style-map-entries evicted))]
+    (when (and validate? (seq invalid))
+      (report/report!
+       (with-location
+        {:jcss.report/type  :invalid-args
+         :jcss.report/level :warning
+         :fn                (or fq-fn-sym 'jcss.api/at-layer)
+         :form              form
+         :invalid           invalid
+         :outcome           (if name-valid? :stripped :nil-returned)}
+        form)))
+    ;; @layer requires a valid name, so return nil if it is invalid.
+    (when name-valid?
+      (if statement?
+        (str "@layer " (str/join ", " names) ";")
+        (block-at-rule-str "@layer" s valid-args)))))
+
 (defn ^:public at-layer
-  {:examples [{:desc  "Named layer with rules"
+  "Returns a serialized @layer at-rule.
+
+   [s]
+   A @layer statement, which declares one or more layers without rules. `s` is
+   a layer name, or several separated by commas.
+
+   [s & args]
+   A @layer block. `s` is a single layer name. Each arg is a string of CSS,
+   usually a call to `css`. Invalid args are reported and stripped.
+
+   Returns nil, and reports, if the name is invalid."
+  {:examples [{:desc  "Named layer with a rule"
                :forms '[[(at-layer "utilities"
-                                   [".padding-sm" {:padding "0.5rem"}])
+                                   (css ".padding-sm" {:padding "0.5rem"}))
                          "@layer utilities {
                            .padding-sm {
                              padding: 0.5rem;
                            }
                          }"]]}
-              {:desc  "Named layer with multiple rule blocks"
+              {:desc  "Named layer with multiple rules"
                :forms '[[(at-layer "base"
-                                   ["h1" {:font-size "2rem"}]
-                                   ["p" {:line-height "1.5"}])
+                                   (css "h1" {:font-size "2rem"})
+                                   (css "p" {:line-height "1.5"}))
                          "@layer base {
                            h1 {
                              font-size: 2rem;
@@ -1597,15 +1730,28 @@
                            p {
                              line-height: 1.5;
                            }
+                         }"]]}
+              {:desc  "Nested layer name"
+               :forms '[[(at-layer "framework.layout"
+                                   (css ".grid" {:display :grid}))
+                         "@layer framework.layout {
+                           .grid {
+                             display: grid;
+                           }
+                         }"]]}
+              {:desc  "Statement that declares the layer order"
+               :forms '[[(at-layer "reset, base, utilities")
+                         "@layer reset, base, utilities;"]]}
+              {:desc  "Named layer with a rule, dispatch from jcss.api/css"
+               :forms '[[(css "@layer utilities"
+                              (css ".padding-sm" {:padding "0.5rem"}))
+                         "@layer utilities {
+                           .padding-sm {
+                             padding: 0.5rem;
+                           }
                          }"]]}]}
   [s & args]
-  (block-at-rule "@layer" s args)
-  #_(str "@layer " s
-         " {\n  "
-         (->> args
-              (mapv layer-arg)
-              (join+indent-strings "  "))
-         "\n}"))
+  (at-layer* s args nil))
 
 (defn ^:public at-media
   {:examples [{:desc  "With a min-width media query"
@@ -1798,12 +1944,13 @@
   {:schema [:map]}
   [m]
   (str "@font-face "
-       (rule nil
-             (reduce-kv
-              (fn [m k v]
-                (assoc m k (wrap-font-face-string-values k v)))
-              {}
-              m))))
+       (ruleset* nil
+                 (reduce-kv
+                  (fn [m k v]
+                    (assoc m k (wrap-font-face-string-values k v)))
+                  {}
+                  m)
+                 nil)))
 
 (defn ^:public at-counter-style
   {:examples [{:desc  "Cyclic counter with emoji symbol"
@@ -1827,7 +1974,7 @@
                            suffix: \" \";
                          }"]]}]}
   [s m]
-  (str "@counter-style " s " " (rule nil m)))
+  (str "@counter-style " s " " (ruleset* nil m nil)))
 
 
 (defn ^:public at-page
@@ -1853,9 +2000,9 @@
                            margin-right: 2in;
                          }"]]}]}
   ([m]
-   (str "@page " (rule nil m)))
+   (str "@page " (ruleset* nil m nil)))
   ([pseudo m]
-   (str "@page " pseudo " " (rule nil m))))
+   (str "@page " pseudo " " (ruleset* nil m nil))))
 
 
 (defn- wrap-property-syntax [k v]
@@ -1888,12 +2035,13 @@
                          }"]]}]}
   [s m]
   (str "@property " s " "
-       (rule nil
-             (reduce-kv
-              (fn [acc k v]
-                (assoc acc k (wrap-property-syntax k v)))
-              {}
-              m))))
+       (ruleset* nil
+                 (reduce-kv
+                  (fn [acc k v]
+                    (assoc acc k (wrap-property-syntax k v)))
+                  {}
+                  m)
+                 nil)))
 
 
 (defn ^:public at-position-try
@@ -1916,7 +2064,7 @@
                            margin-right: 10px;
                          }"]]}]}
   [s m]
-  (str "@position-try " s " " (rule nil m)))
+  (str "@position-try " s " " (ruleset* nil m nil)))
 
 
 (defn ^:public at-view-transition
@@ -1933,7 +2081,7 @@
                            types: slide;
                          }"]]}]}
   [m]
-  (str "@view-transition " (rule nil m)))
+  (str "@view-transition " (ruleset* nil m nil)))
 
 
 ;; -----------------------------------------------------------------------------
@@ -2027,7 +2175,7 @@
                            }
                          }"]]}]}
   [font-family m]
-  (rule nil (str "@font-feature-values " font-family) m))
+  (ruleset* nil (str "@font-feature-values " font-family) m))
 
 
 
@@ -2038,10 +2186,20 @@
 ;; ## css dispatch -------------------------------------------------------------
 
 (def ^:private at-rule-impls
-  "Strict signature schema key -> at-rule implementation. Each implementation
-   does its own strict validation and reporting. At-rules not listed here are
-   not yet supported via `css`."
-  {::schemas/at-keyframes #'at-keyframes})
+  "At-rule fn symbol -> implementation info. Each implementation does its own
+   strict validation and reporting. At-rules not listed here are not yet
+   supported via `css`.
+
+   - `:schemas` The strict signature schema keys the args must match. Args
+                that match none of them get an :invalid-args-shape report.
+   - `:impl`    Fn of the at-rule form and opts (see `at-keyframes`).
+   - `:var`     The public fn, whose :examples are used as usage forms."
+  {'at-keyframes {:schemas #{::schemas/at-keyframes}
+                  :impl    (fn [[_ s m] opts] (at-keyframes s m opts))
+                  :var     #'at-keyframes}
+   'at-layer     {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
+                  :impl    (fn [[_ s & args] opts] (at-layer* s args opts))
+                  :var     #'at-layer}})
 
 (defn- at-rule-selector? [sel]
   (and (nameable? sel)
@@ -2107,21 +2265,21 @@
       (report-unrecognized-args! form 'jcss.api/css)
 
       :else
-      (let [k2            (or (at-rule-schema-key form k) k)
-            impl          (get at-rule-impls k2)
-            supported-key (some #(when (= (name (first form)) (name %)) %)
-                                (keys at-rule-impls))]
+      (let [k2                       (or (at-rule-schema-key form k) k)
+            {impl-schemas :schemas
+             impl         :impl
+             impl-var     :var
+             :as          supported} (get at-rule-impls (first form))]
         (cond
-          impl
-          (apply impl (concat (rest form)
-                              [{:form      user-form
-                                :fq-fn-sym 'jcss.api/css}]))
+          (contains? impl-schemas k2)
+          (impl form {:form      user-form
+                      :fq-fn-sym 'jcss.api/css})
 
           ;; Supported at-rule name, but args have the wrong shape.
-          supported-key
+          supported
           (invalid-args-shape-report user-form
                                      'jcss.api/css
-                                     (get at-rule-impls supported-key))
+                                     impl-var)
 
           ;; Generic at-rule with an unknown or unsupported name.
           (not ((get schemas/css-sig-validator k2 (constantly true)) form))
@@ -2177,9 +2335,18 @@
                                                 'jcss.api/css
                                                 css-usage-forms)))
   ([sel & args]
-   (if (at-rule-selector? sel)
+   (cond
+     (at-rule-selector? sel)
      (dispatch-at-rule sel args)
-     (apply rule sel args))))
+
+     (and (= 1 (count args)) (map? (first args)))
+     (ruleset* sel (first args) {:form      (apply list 'css sel args)
+                                 :fq-fn-sym 'jcss.api/css})
+
+     :else
+     (invalid-args-report (apply list 'css sel args)
+                          'jcss.api/css
+                          css-usage-forms))))
 
 
 

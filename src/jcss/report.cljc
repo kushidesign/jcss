@@ -90,6 +90,8 @@
     :desc   "Only the categories that had bad values are present"}
    [:selector {:optional true} [:vector any?]]
    [:keyframes-name {:optional true} [:vector any?]]
+   [:layer-name {:optional true} [:vector any?]]
+   [:args {:optional true} [:vector any?]]
    [:prelude {:optional true} [:vector any?]]
    [:top-level-keys {:optional true} [:vector any?]]
    [:style-map-entries {:optional true} [:vector [:tuple any? any?]]]])

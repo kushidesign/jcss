@@ -120,7 +120,7 @@
   preserving all surrounding whitespace and comments.
 
   The call is evaluated in `ns-sym`, so unqualified symbols inside its args,
-  such as the `rule` in (capture (rule ...)), resolve as they do in the test."
+  such as the `rule` in (capture (css ...)), resolve as they do in the test."
   [zloc f-sym ns-sym]
   (let [fn-call   (-> zloc z/sexpr second second)
         qual-call (cons f-sym (rest fn-call))
@@ -139,7 +139,7 @@
   the call and replaces result with the actual return value.
   Formatting outside the changed nodes is preserved.
 
-  Example: (snapshot-runner 'jcss.api/rule 'core-test)"
+  Example: (snapshot-runner 'jcss.api/css 'core-test)"
   [f-sym ns-sym]
   (let [file (find-ns-file ns-sym)]
     (when-not file
@@ -159,7 +159,7 @@
 (defn -main [& [f-sym-str ns-sym-str]]
   (when (or (nil? f-sym-str) (nil? ns-sym-str))
     (println "Usage: bb snapshot <f-sym> <ns-sym>")
-    (println "  e.g. bb snapshot jcss.api/rule core-test")
+    (println "  e.g. bb snapshot jcss.api/css core-test")
     (System/exit 1))
   (let [f-sym   (symbol f-sym-str)
         ns-part (namespace f-sym)]
