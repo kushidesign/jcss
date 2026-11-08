@@ -688,6 +688,13 @@
                                                    [:italic
                                                     (indented-str (:margin-inline-start callout-config)
                                                                   "No CSS will be returned without a valid @scope prelude.")]])}
+   :prelude        {:label                 "Unexpected prelude:"
+                    :additional-notes      (bling [:p
+                                                   [:br]
+                                                   [:br]
+                                                   [:italic
+                                                    (indented-str (:margin-inline-start callout-config)
+                                                                  "This at-rule takes no prelude. No CSS will be returned.")]])}
    :layer-name     {:label                 "Invalid @layer name:"
                     :examples-values-label "Each @layer name must satisfy:"
                     :humanized-examples    at-layer-name-specs
@@ -1656,8 +1663,7 @@
   "Serializes a block at-rule from its prelude and its valid args."
   [at-rule-id prelude args]
   (str at-rule-id
-       " "
-       prelude
+       (some->> prelude (str " "))
        (if (seq args)
          (str " {\n  "
               (->> args
@@ -1676,17 +1682,24 @@
 
    Config:
    - `:sym`            The public fn symbol, e.g. 'at-layer.
+   - `:no-prelude?`    True for an at-rule with no prelude, e.g.
+                       @starting-style. `s` is then ignored.
    - `:prelude-kind`   The key under `:invalid` for an invalid prelude.
    - `:prelude-valid?` Fn of the prelude and `statement?`.
    - `:statement-str`  Optional fn of the prelude. When present, a call with no
                        args returns this statement, e.g. \"@layer a, b;\"."
-  [{:keys [sym prelude-kind prelude-valid? statement-str]}
+  [{:keys [sym no-prelude? prelude-kind prelude-valid? statement-str]}
    s
    args
    {:keys [form fq-fn-sym]}]
-  (let [form           (or form (apply list sym s args))
+  (let [form           (or form
+                           (if no-prelude?
+                             (apply list sym args)
+                             (apply list sym s args)))
+        s              (when-not no-prelude? s)
         statement?     (and statement-str (empty? args))
-        prelude-valid? (boolean (prelude-valid? s statement?))
+        prelude-valid? (or no-prelude?
+                           (boolean (prelude-valid? s statement?)))
 
         {:keys [invalid-args evicted]
          valid-args :args}
@@ -2279,10 +2292,38 @@
   (at-scope* s args nil))
 
 
+(def ^:private at-starting-style-config
+  {:sym         'at-starting-style
+   :no-prelude? true})
+
+(defn- at-starting-style*
+  "Implementation of `at-starting-style`. See `at-keyframes` for `opts`.
+
+   `:prelude` in `opts` is the text after @starting-style in a `css` call, if
+   any. @starting-style takes no prelude, so it is reported and nil is
+   returned."
+  [args {:keys [prelude form fq-fn-sym] :as opts}]
+  (if prelude
+    (report/report!
+     (with-location
+      {:jcss.report/type  :invalid-args
+       :jcss.report/level :warning
+       :fn                fq-fn-sym
+       :form              form
+       :invalid           {:prelude [prelude]}
+       :outcome           :nil-returned}
+      form))
+    (block-at-rule* at-starting-style-config nil args opts)))
+
 (defn ^:public at-starting-style
+  "Returns a serialized @starting-style at-rule.
+
+   [& args]
+   Each arg is a string of CSS, usually a call to `css`. Invalid args are
+   reported and stripped."
   {:examples [{:desc  "Set starting values for a transition on first render"
                :forms '[[(at-starting-style
-                          ["#target" {:background-color "transparent"}])
+                          (css "#target" {:background-color "transparent"}))
                          "@starting-style {
                            #target {
                              background-color: transparent;
@@ -2290,20 +2331,24 @@
                          }"]]}
               {:desc  "Animate a popover on open"
                :forms '[[(at-starting-style
-                          ["[popover]:popover-open" {:opacity   "0"
-                                                     :transform "scaleX(0)"}])
+                          (css "[popover]:popover-open" {:opacity   "0"
+                                                         :transform "scaleX(0)"}))
                          "@starting-style {
                            [popover]:popover-open {
                              opacity: 0;
                              transform: scaleX(0);
                            }
+                         }"]]}
+              {:desc  "Set starting values, dispatch from jcss.api/css"
+               :forms '[[(css "@starting-style"
+                              (css "#target" {:background-color "transparent"}))
+                         "@starting-style {
+                           #target {
+                             background-color: transparent;
+                           }
                          }"]]}]}
   [& args]
-  (str "@starting-style {\n  "
-       (->> args
-            (mapv layer-arg)
-            (join+indent-strings "  "))
-       "\n}"))
+  (at-starting-style* args nil))
 
 
 ;; -----------------------------------------------------------------------------
@@ -2349,7 +2394,9 @@
 
    - `:schemas` The strict signature schema keys the args must match. Args
                 that match none of them get an :invalid-args-shape report.
-   - `:impl`    Fn of the at-rule form and opts (see `at-keyframes`).
+                `:any` skips schema matching.
+   - `:impl`    Fn of the at-rule form and opts (see `at-keyframes`). With
+                `:schemas :any`, a fn of the prelude, the args, and opts.
    - `:var`     The public fn, whose :examples are used as usage forms."
   {'at-keyframes {:schemas #{::schemas/at-keyframes}
                   :impl    (fn [[_ s m] opts] (at-keyframes s m opts))
@@ -2368,7 +2415,15 @@
                   :var     #'at-container}
    'at-scope     {:schemas #{::schemas/block-at-rule ::schemas/at-rule}
                   :impl    (fn [[_ s & args] opts] (at-scope* s args opts))
-                  :var     #'at-scope}})
+                  :var     #'at-scope}
+
+   ;; No prelude, and any args. Skips the loose and strict schemas, and gets
+   ;; the prelude and args of the `css` call directly.
+   'at-starting-style {:schemas :any
+                       :impl    (fn [prelude args opts]
+                                  (at-starting-style* args
+                                                      (assoc opts :prelude prelude)))
+                       :var     #'at-starting-style}})
 
 (defn- at-rule-selector? [sel]
   (and (nameable? sel)
@@ -2427,6 +2482,13 @@
     (cond
       (nil? form)
       (invalid-at-rule-selector-report user-form sel)
+
+      (= :any (get-in at-rule-impls [(first form) :schemas]))
+      ((get-in at-rule-impls [(first form) :impl])
+       (nth (re-find schemas/at-rule-selector-re (as-str sel)) 2)
+       args
+       {:form      user-form
+        :fq-fn-sym 'jcss.api/css})
 
       (not k)
       ;; Did not pass the loose args parser, so we have no idea what the

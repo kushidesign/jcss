@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -471,6 +471,7 @@
    'at-supports  at-supports
    'at-container at-container
    'at-scope     at-scope
+   'at-starting-style at-starting-style
    'css          css})
 
 (defn- eval-example-form
@@ -512,6 +513,7 @@
 ;; bb reports at-supports
 ;; bb reports at-container
 ;; bb reports at-scope
+;; bb reports at-starting-style
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1046,6 +1048,71 @@
                 (at-scope "(.card)" 42)
                 (at-scope ".card" 42)
                 (css "@scope (.card)" 42)))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-starting-style-test
+  (check-examples #'at-starting-style)
+
+  (testing "at-starting-style, with no rules"
+    (is (= (at-starting-style)
+           "@starting-style {\n}")))
+
+  (testing "at-starting-style, nested in at-layer"
+    (is (= (at-layer "base" (at-starting-style (css ".a" {:opacity 0})))
+           "@layer base {\n  @starting-style {\n    .a {\n      opacity: 0;\n    }\n  }\n}")))
+
+  (testing "invalid-args, at-starting-style, arg is a number"
+    (is (= (capture (at-starting-style 42 (css ".a" {:opacity 0})))
+           '{:result "@starting-style {\n  .a {\n    opacity: 0;\n  }\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-starting-style
+               :form (at-starting-style 42 ".a {\n  opacity: 0;\n}")
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-starting-style, arg is a map"
+    (is (= (capture (at-starting-style {:opacity 0}))
+           '{:result "@starting-style {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-starting-style
+               :form (at-starting-style {:opacity 0})
+               :invalid {:args [{:opacity 0}]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-starting-style, dispatch from css, arg is a number"
+    (is (= (capture (css "@starting-style" 42))
+           '{:result "@starting-style {\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@starting-style" 42)
+               :invalid {:args [42]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-starting-style, dispatch from css, has a prelude"
+    (is (= (capture (css "@starting-style foo" (css ".a" {:opacity 0})))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@starting-style foo" ".a {\n  opacity: 0;\n}")
+               :invalid {:prelude ["foo"]}
+               :outcome :nil-returned}]})))
+
+  (testing "at-starting-style, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-starting-style (css ".foo" {:c:p :red}))
+                (at-starting-style 42)
+                (css "@starting-style" 42)
+                (css "@starting-style foo" 42)))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

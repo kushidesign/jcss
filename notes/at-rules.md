@@ -13,7 +13,7 @@ decisions, and known gaps.
 | `at-supports`            | yes                 | yes            | `at-supports-test`    |
 | `at-container`           | yes                 | yes            | `at-container-test`   |
 | `at-scope`               | yes                 | yes            | `at-scope-test`       |
-| `at-starting-style`      | no                  | no             | none                  |
+| `at-starting-style`      | yes                 | yes            | `at-starting-style-test` |
 | `at-font-face`           | no                  | no             | none                  |
 | `at-font-feature-values` | no                  | no             | none                  |
 | `at-counter-style`       | no                  | no             | none                  |
@@ -43,6 +43,10 @@ decisions, and known gaps.
   stripped.
 - `at-layer` with no args is a statement: `(at-layer "reset, base")` returns
   `@layer reset, base;`. A block takes a single name.
+- `at-starting-style` takes no prelude, only args. Through `css`, a prelude
+  such as `(css "@starting-style foo" ...)` is reported under `:prelude` and
+  returns nil. In `at-rule-impls` it uses `:schemas :any`, so `css` dispatch
+  skips the loose and strict schemas for it.
 - A block at-rule with no rules returns an empty block, e.g.
   `(at-media "print")` returns `@media print {\n}`. Not reported.
 
@@ -60,6 +64,9 @@ decisions, and known gaps.
 - `[selector style-map]` vector args skip the property ordering that `css`
   applies, so the same rule can serialize in a different order.
 - Anonymous layers (`@layer { ... }`) are not supported.
+- The `:invalid-args` warning always ends with "Invalids in the style map will
+  be stripped", even when the only problem is a bad name or prelude and nil is
+  returned.
 - `@scope` with no prelude (`@scope { ... }`, which scopes to the parent
   element) is not supported by `at-scope`.
 - `at-charset` returns its arg unchanged, and its example calls `charset`.
