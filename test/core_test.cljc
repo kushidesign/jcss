@@ -17,7 +17,7 @@
             [malli.core :as m]
             [jcss.util :refer [when-> when->> str-ml unquoted]]
             [cssyes.core :refer [print-css]]
-            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try stylesheet #_css* #_?css at] :refer-macros [at]]
+            [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition stylesheet #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
             [clojure.set :as set]))
@@ -477,6 +477,7 @@
    'at-page      at-page
    'at-property  at-property
    'at-position-try at-position-try
+   'at-view-transition at-view-transition
    'css          css})
 
 (defn- eval-example-form
@@ -524,6 +525,7 @@
 ;; bb reports at-page
 ;; bb reports at-property
 ;; bb reports at-position-try
+;; bb reports at-view-transition
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)
@@ -1541,6 +1543,63 @@
                 (at-position-try "--x" {:c:p :red})
                 (at-position-try "--x" 42)
                 (css "@position-try" {:top "anchor(bottom)"})))]
+      (is (report/valid-report? r)
+          (pr-str (m/explain report/Report r))))))
+
+(deftest ^:snapshot at-view-transition-test
+  (check-examples #'at-view-transition)
+
+  (testing "invalid-args, at-view-transition, bad descriptor"
+    (is (= (capture (at-view-transition {:navigation "auto" :c:p :red}))
+           '{:result "@view-transition {\n  navigation: auto;\n}"
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-view-transition
+               :form (at-view-transition {:navigation "auto" :c:p :red})
+               :invalid {:descriptors [[:c:p :red]]}
+               :outcome :stripped}]})))
+
+  (testing "invalid-args, at-view-transition, arg is not a map"
+    (is (= (capture (at-view-transition 42))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/at-view-transition
+               :form (at-view-transition 42)
+               :invalid {:args [42]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args, at-view-transition, dispatch from css, has a prelude"
+    (is (= (capture (css "@view-transition foo" {:navigation "auto"}))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@view-transition foo" {:navigation "auto"})
+               :invalid {:prelude ["foo"]}
+               :outcome :nil-returned}]})))
+
+  (testing "invalid-args-shape, at-view-transition, dispatch from css, no map"
+    (is (= (capture (css "@view-transition"))
+           '{:result nil
+             :reports
+             [{:jcss.report/type :invalid-args-shape
+               :jcss.report/level :warning
+               :fn jcss.api/css
+               :form (css "@view-transition")
+               :usage-forms [(css "@view-transition" {:navigation "auto"})]
+               :outcome :nil-returned}]})))
+
+  (testing "at-view-transition, every report conforms to jcss.report/Report"
+    (doseq [r (:reports
+               (capture
+                (at-view-transition {:c:p :red})
+                (at-view-transition 42)
+                (css "@view-transition foo" {:navigation "auto"})
+                (css "@view-transition")))]
       (is (report/valid-report? r)
           (pr-str (m/explain report/Report r))))))
 

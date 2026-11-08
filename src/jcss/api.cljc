@@ -2521,7 +2521,23 @@
   (at-position-try* s [m] nil))
 
 
+(def ^:private at-view-transition-config
+  {:sym         'at-view-transition
+   :no-prelude? true})
+
+(defn- at-view-transition*
+  "Implementation of `at-view-transition`. See `descriptor-at-rule*`."
+  [prelude args opts]
+  (descriptor-at-rule* at-view-transition-config prelude args opts))
+
 (defn ^:public at-view-transition
+  "Returns a serialized @view-transition at-rule.
+
+   [m]
+   `m` is a map of descriptors: `:navigation` and `:types`. Invalid descriptors
+   are reported and stripped.
+
+   Returns nil, and reports, if `m` is not a map."
   {:examples [{:desc  "Enable automatic cross-document view transitions"
                :forms '[[(at-view-transition {:navigation "auto"})
                          "@view-transition {
@@ -2533,9 +2549,14 @@
                          "@view-transition {
                            navigation: auto;
                            types: slide;
+                         }"]]}
+              {:desc  "Enable view transitions, dispatch from jcss.api/css"
+               :forms '[[(css "@view-transition" {:navigation "auto"})
+                         "@view-transition {
+                           navigation: auto;
                          }"]]}]}
   [m]
-  (str "@view-transition " (ruleset* nil m nil)))
+  (at-view-transition* nil [m] nil))
 
 
 ;; -----------------------------------------------------------------------------
@@ -2754,6 +2775,10 @@
                      :arity   1
                      :impl    at-position-try*
                      :var     #'at-position-try}
+   'at-view-transition {:schemas :any
+                        :arity   1
+                        :impl    at-view-transition*
+                        :var     #'at-view-transition}
    'at-starting-style {:schemas :any
                        :impl    (fn [prelude args opts]
                                   (at-starting-style* args
