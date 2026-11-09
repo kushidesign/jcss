@@ -2239,11 +2239,9 @@
                           {:color :silver}
                           :&:focus
                           {:color :silver}}))
-(!? {:print-with print-css}
-    (css ".foo"
-         {:color :red
-          :s     {:color :red}
-          "p &"  {:color :gold}}))
+
+(? {:print-with print-css}
+    (css ".foo" {:border [[:1px :solid :black]]}))
 
 (? {:print-with print-css}
    (css ".foo"

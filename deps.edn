@@ -66,8 +66,10 @@
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
-                 ;; for `bb bench:sample-1`. JCSS vs Garden on dev/sample_1.
-                 :bench    {:extra-paths   ["dev"]
+                 ;; for `bb bench:sample-1` and `bb profile:sample-1`. JCSS vs Garden on
+                 ;; sample 1. bench/ holds the Garden, criterium and profiler code, and
+                 ;; is only on this alias, so :dev and :test never load it.
+                 :bench    {:extra-paths   ["dev" "bench"]
                             :extra-deps    {com.lambdaisland/garden                  {:mvn/version "1.10.609"}
                                             criterium/criterium                      {:mvn/version "0.4.6"}
                                             com.clojure-goes-fast/clj-async-profiler {:mvn/version "1.9.0"}}

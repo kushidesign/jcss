@@ -32,10 +32,11 @@ The following dialects all pass `jcss-test-suite`:
 - ClojureScript (JS)
 - Babashka
 - Jolt (Chez Scheme)
-<!-- - Joker (Go) -->
 
 <br>
 
+
+<!-- TODO - show one call to css, and then one to stylesheet -->
 ### Quick tour
 Some basic call signature examples to demonstrate the syntax.<br>
 All examples return a serialized css ruleset.
@@ -272,6 +273,7 @@ That being said, `JCSS` provides a few helpers and suggestions for incorporation
 of args to `css`, such as `[".foo" {:color :red}]`, or a string, such as the
 return value of `css-comment` or `css`. With `:out`, it also writes the
 stylesheet to that file. `:out` is not supported in ClojureScript.
+<!-- TODO - why isn't it supported in cljs node? -->
 ```clojure
 (ns myns.core
   (:require
@@ -296,8 +298,8 @@ stylesheet to that file. `:out` is not supported in ClojureScript.
 
 ### Usage of `defcss`
 `defcss` is the same as `jcss.api/css`, but computes nothing, and returns `nil`.
-It is meant to be used with an analyzer, at compile time, with the analyzer
-dispatches the args to `jcss.api/css`, and then doing something with them.
+It is meant to be used with an analyzer, at compile time, with the analyzer (part of another program, build system, etc.)
+dispatches the args to `jcss.api/css`, and then doing something with the result.
 
 ```clojure
 (ns myns.core
@@ -315,9 +317,7 @@ dispatches the args to `jcss.api/css`, and then doing something with them.
 <br>
 
 ## SVG data URLs
-`svg-data-url` takes an SVG written as hiccup and returns a CSS `url()` value
-with the SVG inlined as a data URL. Use it for small icons in properties such
-as `background-image`, `mask-image` or `list-style-image`.
+`svg-data-url` takes an SVG written as hiccup and returns a CSS `url()` value with the SVG inlined as a data URL.
 
 ```Clojure
 (require '[jcss.api :refer [css svg-data-url]])
@@ -334,7 +334,7 @@ as `background-image`, `mask-image` or `list-style-image`.
 }
 ```
 
-- `xmlns` is added to the root `<svg>` if it is missing. An SVG in a data URL
+- `xmlns` is added to the root `<svg>` if it is missing.
   needs it.
 - Attribute values are single-quoted. Text and attribute values are escaped
   for XML.
@@ -349,8 +349,7 @@ as `background-image`, `mask-image` or `list-style-image`.
 <br>
 
 ## Using CSS custom properties (aka CSS variables)
-In the tradition of Sass and Less, JCSS uses a leading `$` syntax for CSS
-custom properties
+In the tradition of Sass and Less, JCSS uses a leading `$` syntax for CSS custom properties
 
 The example below uses `:$red-500`, which will set the `color` property to
 `var(--red-500)`. In this case, `var(--red-500)` is an example global variable
@@ -399,8 +398,8 @@ produces:
 Note that `&` must not be followed directly by an element name. `"&span"` is not valid nested CSS, so it is reported and left out of the output. Use `"& span"` instead:
 ```Clojure
 (css ".foo" 
-    {:color   :silver
-     "& span" {:color :red}})
+     {:color   :silver
+      "& span" {:color :red}})
 ```
 Produces:
 ```css
@@ -418,8 +417,7 @@ keyword, such as `:&:hover`, `:&.active` or `:&>p`. Use a string for anything
 else, such as a selector with a space. Selectors are used exactly as written.
 
 Pseudo-elements such as `::before` and `::after` must be strings. Clojure
-reserves `::` for auto-resolved keywords, so `:&::after` is an invalid token
-on the JVM, even though Babashka reads it:
+reserves `::` for auto-resolved keywords, so `:&::after` is an invalid token:
 ```Clojure
 (css ".foo"
      {:&:hover   {:color :red}      ;; ok, a single colon
@@ -429,8 +427,8 @@ on the JVM, even though Babashka reads it:
 `&` can also come after a selector, which matches an element that is both the parent and the selector. `p&` and `.bar&` are valid because the element name or class comes first:
 ```Clojure
 (css ".foo" 
-    {:p&    {:color :black}
-     :.bar& {:color :red}})
+     {:p&    {:color :black}
+      :.bar& {:color :red}})
 ```
 Produces:
 ```css
@@ -445,27 +443,26 @@ Produces:
 ;; matches <p class="foo"> and <div class="foo bar">
 ```
 
-Compare with a space, which makes a descendant selector. Here `&` can appear anywhere in the selector:
+Note the difference between `.bar&` and `.bar &`:
+
 ```Clojure
 (css ".foo" 
-    {"a & .gold" {:color :gold}})
-```
-Produces:
-```css
-.foo {
-  a & .gold {
-    color: gold;
-  }
-}
-;; matches <a><div class="foo"><span class="gold"></span></div></a>
+     {".bar&" {:color :gold}})
+
+;; matches <div class="foo bar"></div>
+
+(css ".foo" 
+     {".bar &" {:color :gold}})
+
+;; matches <div class="bar"><div class="foo"></div></div>
 ```
 
 The following examples are invalid and will be reported and removed from the output, because an element name, an underscore or a hyphen cannot directly follow `&`:
 ```Clojure
 (css ".foo" 
-    {:color :silver
-     :&p    {:color :black}
-     :&-bar {:color :red}})
+     {:color :silver
+      :&p    {:color :black}
+      :&-bar {:color :red}})
 ```
 Produces:
 ```css
@@ -474,7 +471,7 @@ Produces:
 }
 ```
 
-You can nest as deep as you want:
+With nested selectors, you can nest as deep as you want:
 ```Clojure
 (css ".foo"
      {:&>p {:&:hover {:c   :blue
@@ -618,29 +615,38 @@ Internally, JCSS reorders CSS properties (sub-ordering is alphabetic):
     6. Any other pseudo elements 
 5. Nested pre-defined media queries (sorted based on `jcss.api/media` breakpoint scale)
 6. Nested media queries
-8. Nested @supports, for supplying overrides based on detected feature support
+7. Nested @supports, for supplying overrides based on detected feature support
 
-```
+Here's what it looks like:
+```CSS
 .foo {
-    color: black;
-    padding: 10px
+  /* Standard properties */
+  color: black;
+  padding: 10px
 
-    & div {padding: 10px;}
-    & p {padding: 10px;}
+  /* Nested elements */
+  & div {padding: 10px;}
+  & p {padding: 10px;}
 
-    &:link
-    &:visited
-    &:focus
-    &:hover
-    &:active
+  /* Nested pseudo elements */
+  & div::before {content: ">";}
 
-    @media screen and (min-width: 768px){
-        color: red;
-    }
+  /* Nested pseudo-classes */
+  &:link
+  &:visited
+  &:focus
+  &:hover
+  &:active
 
-    @supports (color: color(display-p3 0 0 0)) {
-        color: color(display-p3 1 0 0);
-    }
+  /* Nested media queries */
+  @media screen and (min-width: 768px){
+      color: red;
+  }
+
+  /* Nested @supports */
+  @supports (color: color(display-p3 0 0 0)) {
+      color: color(display-p3 1 0 0);
+  }
 }
 ```
 
@@ -667,7 +673,7 @@ write them like this:
 (css ".foo" {:border :1px:solid:black}) -->
 ```Clojure
 ;; with a nested vector (similar to garden-css)
-(css ".foo" {:border [[:1px] [:solid] [:black]]})
+(css ".foo" {:border [[:1px :solid :black]]})
 
 ;; with a string
 (css ".foo" {:border "1px solid black"})
@@ -728,11 +734,13 @@ the rest are its arguments:
 }
 ```
 
-Arguments are separated by commas. A vector inside the list becomes one
-argument made of space-separated values:
+In the result, arguments to CSS functions are separated by commas. A vector inside the list becomes one argument made of space-separated values:
 
 ```Clojure
-(css ".foo" {:background-image '(linear-gradient [:to :right] [:red :0%] [:blue :100%])})
+(css ".foo" 
+     {:background-image '(linear-gradient [:to :right]
+                                          [:red :0%]
+                                          [:blue :100%])})
 ```
 ```css
 .foo {
@@ -740,10 +748,7 @@ argument made of space-separated values:
 }
 ```
 
-Some functions take space-separated arguments instead. These are the color
-functions (`rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`,
-`color`) and `drop-shadow`. A color function with one argument more than its
-channels gets a `/` before the last one, the alpha:
+Some CSS functions take space-separated arguments instead (this is part of actual CSS, not JCSS). These are the color functions (`rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `color`) and `drop-shadow`. A color function with one argument more than its channels gets a `/` before the last one, the alpha:
 
 ```Clojure
 (css ".foo" {:color  '(oklch :70% 0.1 250 0.5)
@@ -756,7 +761,7 @@ channels gets a `/` before the last one, the alpha:
 }
 ```
 
-### calc and arithmetic
+### Arithmetic with `calc`
 `calc` and `abs` take one argument. Arithmetic uses prefix notation with `+`,
 `-`, `*` and `/`, and can be nested:
 
@@ -782,11 +787,11 @@ whether it comes from `list`, `cons`, `concat`, `map` or syntax-quote:
 (defn spacing [n]
   (list 'calc (list '* n :$space-unit)))
 
-(defn widest [sizes]
+(defn widest [& sizes]
   (cons 'max sizes))
 
 (css ".foo" {:padding (spacing 3)
-             :width   (widest [:200px :50% :$min-width])})
+             :width   (widest :200px :50% :$min-width)})
 ```
 ```css
 .foo {
@@ -803,7 +808,7 @@ namespace-qualified: `` `(~'calc (~'* ~n :4px)) ``.
 
 ## Terse grammer
 
-More examples, using the optional shorthand grammer.
+Examples, using the optional shorthand grammer.
 ```Clojure
 {:c  :red    ; :color--red
  :ai :c      ; :align-items--center
@@ -855,7 +860,6 @@ This shorthand grammer is available for the most commonly used props:
 :zi   ; :z-index
 ```
 
-<!-- TODO maybe just link to source? -->
 See the complete list of supported css properties
 <a href="https://github.com/kushidesign/kushi/blob/main/docs/kushi-shorthand-reference.md"
 target="_blank">here</a>.
