@@ -2,10 +2,10 @@
   "Dev only. Checks the fast hydration pipeline against the reference one on
    sample 1. Run with `bb diff:sample-1`.
 
-   Loading sample-1.main writes dev/sample_1/main.css, as `bb sample:1` does.
-   Then every style map that css-block* renders for sample 1 is run through
-   both pipelines, and the first differences are printed. Last, main.css is
-   compared with git HEAD, which must match byte for byte."
+   Writes dev/sample_1/main.css, as `bb sample:1` does. While it renders,
+   every style map that css-block* renders is run through both pipelines,
+   and the first differences are printed. Last, main.css is compared with git
+   HEAD, which must match byte for byte."
   (:require [babashka.process :as p]
             [hydration-diff-test :as hd]
             [jcss.api :as api]
@@ -20,7 +20,7 @@
                                      (swap! checked inc)
                                      (some->> (hd/difference x) (swap! diffs conj)))
                                    (css-block* x))]
-      (apply api/stylesheet sample-1.main/rules))
+      (sample-1.main/write!))
     (println "Checked" @checked "style maps," (count @diffs) "differ.")
     (doseq [d (take 3 @diffs)]
       (println)

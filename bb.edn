@@ -29,7 +29,8 @@
                                design.kushi/cssyes            {:local/root "../cssyes"}
                                metosin/malli                  {:mvn/version "0.18.0"}}
                  :requires    ([sample-1.main])
-                 :task        (println "Wrote dev/sample_1/main.css")}
+                 :task        (do (sample-1.main/write!)
+                                  (println "Wrote dev/sample_1/main.css"))}
 
   diff:sample-1 {:doc         "Write dev/sample_1/main.css, check the fast hydration pipeline against the reference one on every style map in sample 1, and compare main.css with git HEAD."
                  :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}

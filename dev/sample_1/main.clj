@@ -1,8 +1,9 @@
 (ns sample-1.main
   "Sample 1: the squint playground stylesheet, original.css, written in JCSS
    as `rules`, a vector of [selector style-map] vectors and css-comment calls,
-   passed to `stylesheet`. Loading this namespace writes
-   dev/sample_1/main.css, relative to the jcss root. Run with `bb sample:1`."
+   passed to `stylesheet`. `write!` writes dev/sample_1/main.css, relative to
+   the jcss root. Run it with `bb sample:1`. Loading this namespace writes
+   nothing, so test-refresh and the benchmarks can load it freely."
   (:require [jcss.api :refer [css-comment stylesheet svg-data-url]]))
 
 ;; ## Shared values -------------------------------------------------------------
@@ -1263,4 +1264,7 @@
      {:opacity   0
       :translate [[0 :-4px]]}]]])
 
-(apply stylesheet {:out "dev/sample_1/main.css"} rules)
+(defn write!
+  "Writes dev/sample_1/main.css from `rules`, and returns the stylesheet."
+  []
+  (apply stylesheet {:out "dev/sample_1/main.css"} rules))
