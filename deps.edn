@@ -66,7 +66,7 @@
                                             io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                             io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
                                             io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}}}
-                 ;; for `bb bench:sample-1` and `bb profile:sample-1`. JCSS vs Garden on
+                 ;; for `bb bench:sample-1` and `bb bench:profile-sample-1`. JCSS vs Garden on
                  ;; sample 1. bench/ holds the Garden, criterium and profiler code, and
                  ;; is only on this alias, so :dev and :test never load it.
                  :bench    {:extra-paths   ["dev" "bench"]
@@ -80,13 +80,13 @@
                             :jvm-opts      ["-Djdk.attach.allowAttachSelf"
                                             "-XX:+UnlockDiagnosticVMOptions"
                                             "-XX:+DebugNonSafepoints"]}
-                 ;; for `bb coverage`, used with :test. Cloverage over jcss.api.
+                 ;; for `bb test:coverage`, used with :test. Cloverage over jcss.api.
                  :coverage {:extra-deps {cloverage/cloverage {:mvn/version "1.2.4"}}
                             :main-opts  ["-m" "cloverage.coverage"]}
-                 ;; for `bb readme`, used with :test
+                 ;; for `bb docs:readme`, used with :test
                  :readme    {:extra-paths ["dev"]
                              :main-opts   ["-m" "readme-gen"]}
-                 ;; for `bb reports`, used with :test
+                 ;; for `bb test:reports`, used with :test
                  :reports   {:extra-paths ["dev"]
                              :main-opts   ["-m" "report-preview"]}
                  ;; for jolt, used with :test via `bb test:jolt`. jolt does not provide

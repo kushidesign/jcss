@@ -1,6 +1,6 @@
 (ns sample-1.profile
   "Dev only. Profiles JCSS on sample 1 with clj-async-profiler. Run with
-   `bb profile:sample-1` from the jcss root.
+   `bb bench:profile-sample-1` from the jcss root.
 
    Writes dev/sample_1/flamegraph.html, an interactive flamegraph, and prints
    a summary of the collapsed stacks: the jcss and clojure fns with the most

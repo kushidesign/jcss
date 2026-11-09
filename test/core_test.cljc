@@ -45,7 +45,7 @@
   ;; Each call has invalid args. `capture` collects the reports instead of
   ;; printing them, so each assertion checks the returned css and the reports.
   ;; Fill in or update the expected values with:
-  ;; bb snapshot jcss.report/capture core-test
+  ;; bb test:snapshot jcss.report/capture core-test
   (testing "invalid-args, style map entry: colon with no leading &"
     (is (= (capture (css ".foo" {:c:p :red :color :blue}))
            '{:result ".foo {\n  color: blue;\n}"
@@ -821,22 +821,22 @@
 ;; valid calls, then calls with invalid args. The invalid-args cases use
 ;; `capture`, so their reports are collected instead of printed. To see the
 ;; printed warnings for those cases:
-;; bb reports at-layer
-;; bb reports at-media
-;; bb reports at-supports
-;; bb reports at-container
-;; bb reports at-scope
-;; bb reports at-starting-style
-;; bb reports at-font-face
-;; bb reports at-counter-style
-;; bb reports at-page
-;; bb reports at-property
-;; bb reports at-position-try
-;; bb reports at-view-transition
-;; bb reports at-font-feature-values
-;; bb reports at-import
-;; bb reports at-namespace
-;; bb reports at-charset
+;; bb test:reports at-layer
+;; bb test:reports at-media
+;; bb test:reports at-supports
+;; bb test:reports at-container
+;; bb test:reports at-scope
+;; bb test:reports at-starting-style
+;; bb test:reports at-font-face
+;; bb test:reports at-counter-style
+;; bb test:reports at-page
+;; bb test:reports at-property
+;; bb test:reports at-position-try
+;; bb test:reports at-view-transition
+;; bb test:reports at-font-feature-values
+;; bb test:reports at-import
+;; bb test:reports at-namespace
+;; bb test:reports at-charset
 
 (deftest ^:snapshot at-layer-test
   (check-examples #'at-layer)

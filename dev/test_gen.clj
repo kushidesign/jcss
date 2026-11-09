@@ -158,8 +158,8 @@
 
 (defn -main [& [f-sym-str ns-sym-str]]
   (when (or (nil? f-sym-str) (nil? ns-sym-str))
-    (println "Usage: bb snapshot <f-sym> <ns-sym>")
-    (println "  e.g. bb snapshot jcss.api/css core-test")
+    (println "Usage: bb test:snapshot <f-sym> <ns-sym>")
+    (println "  e.g. bb test:snapshot jcss.api/css core-test")
     (System/exit 1))
   (let [f-sym   (symbol f-sym-str)
         ns-part (namespace f-sym)]

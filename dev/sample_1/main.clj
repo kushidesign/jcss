@@ -2,7 +2,7 @@
   "Sample 1: the squint playground stylesheet, original.css, written in JCSS
    as `rules`, a vector of [selector style-map] vectors and css-comment calls,
    passed to `stylesheet`. `write!` writes dev/sample_1/main.css, relative to
-   the jcss root. Run it with `bb sample:1`. Loading this namespace writes
+   the jcss root. Run it with `bb bench:jcss-sample-1`. Loading this namespace writes
    nothing, so test-refresh and the benchmarks can load it freely."
   (:require [jcss.api :refer [css-comment stylesheet svg-data-url]]))
 

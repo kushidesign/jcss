@@ -4,7 +4,7 @@
 
    Both sides compile the same rules: sample-1.main/rules without @property,
    @starting-style and comments, which Garden cannot express, and
-   sample-1.garden/styles, generated from those rules by `bb sample:1:garden`.
+   sample-1.garden/styles, generated from those rules by `bb bench:garden-sample-1`.
    JCSS is timed as it always runs, with validation. Garden does no
    validation.
 

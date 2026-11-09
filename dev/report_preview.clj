@@ -7,9 +7,9 @@
    The cases are read from the test file, so this always matches the tests.
 
    Usage:
-   bb reports              ; every case
-   bb reports keyframes    ; only cases whose testing label contains \"keyframes\"
-   bb reports at-layer     ; only the at-layer cases"
+   bb test:reports              ; every case
+   bb test:reports keyframes    ; only cases whose testing label contains \"keyframes\"
+   bb test:reports at-layer     ; only the at-layer cases"
   (:require [bling.core :refer [print-bling]]
             [bling.hifi :refer [hifi]]
             [clojure.java.io :as io]

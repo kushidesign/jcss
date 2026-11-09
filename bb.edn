@@ -1,102 +1,136 @@
 {:paths
  ["src" "test" "dev"]
 
- :deps  
+ :deps
  {org.clojure/clojure {:mvn/version "1.12.6"}}
 
+
  :tasks
- {:requires     [[clojure.string :as str]]
+ {:requires [[clojure.string :as str]]
 
-  test          {:doc  "Run the test suite."
-                 :task (clojure "-M:test" "-m" "cognitect.test-runner")}
+  ;; Test
+  ;; ---------------------------------------------------------------------------
+  test
+  {:doc  "Run the test suite."
+   :task (clojure "-M:test" "-m" "cognitect.test-runner")}
 
-  test:bb       {:doc         "Run the test suite using Babashka."
-                 :extra-paths ["test"]
-                 :extra-deps  {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" 
-                                                                     :git/sha "dfb30dd"}
-                               ;; Same local checkouts as the deps.edn overrides
-                               io.github.paintparty/bling           {:local/root "../../cljc/bling"}
-                               io.github.paintparty/fireworks       {:local/root "../../cljc/fireworks"}
-                               io.github.paintparty/lasertag        {:local/root "../../cljc/lasertag"}
-                               design.kushi/cssyes                  {:local/root "../cssyes"}
-                               metosin/malli                        {:mvn/version "0.18.0"}}
-                 :task        (exec 'cognitect.test-runner.api/test)}
+  test:bb
+  {:doc         "Run the test suite using Babashka."
+   :extra-paths ["test"]
+   :extra-deps  {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1"
+                                                       :git/sha "dfb30dd"}
+                 ;; Same local checkouts as the deps.edn overrides
+                 io.github.paintparty/bling           {:local/root "../../cljc/bling"}
+                 io.github.paintparty/fireworks       {:local/root "../../cljc/fireworks"}
+                 io.github.paintparty/lasertag        {:local/root "../../cljc/lasertag"}
+                 design.kushi/cssyes                  {:local/root "../cssyes"}
+                 metosin/malli                        {:mvn/version "0.18.0"}}
+   :task        (exec 'cognitect.test-runner.api/test)}
 
-  sample:1      {:doc         "Write dev/sample_1/main.css from dev/sample_1/main.clj."
-                 :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
-                               io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
-                               io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
-                               design.kushi/cssyes            {:local/root "../cssyes"}
-                               metosin/malli                  {:mvn/version "0.18.0"}}
-                 :requires    ([sample-1.main])
-                 :task        (do (sample-1.main/write!)
-                                  (println "Wrote dev/sample_1/main.css"))}
+  test:jolt
+  {:doc  "Run tests in jolt"
+   :task (shell "jolt" "-M:test:jolt-test")}
 
-  diff:sample-1 {:doc         "Write dev/sample_1/main.css, check the fast hydration pipeline against the reference one on every style map in sample 1, and compare main.css with git HEAD."
-                 :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
-                               io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
-                               io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
-                               design.kushi/cssyes            {:local/root "../cssyes"}
-                               metosin/malli                  {:mvn/version "0.18.0"}}
-                 :requires    ([diff-sample-1])
-                 :task        (diff-sample-1/-main)}
+  test:cljs
+  {:doc  "Run tests in cljs, with shadow-cljs and karma"
+   :task (shell "npm" "test")}
 
-  sample:1:garden {:doc         "Write bench/sample_1/garden.clj, a Garden version of sample 1, for bench:sample-1."
-                   :extra-paths ["bench"]
-                   :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
-                                 io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
-                                 io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
-                                 design.kushi/cssyes            {:local/root "../cssyes"}
-                                 metosin/malli                  {:mvn/version "0.18.0"}}
-                   :requires    ([sample-1.main] [jcss-to-garden])
-                   :task        (let [skipped (jcss-to-garden/write-source! 'sample-1.garden
-                                                                       "bench/sample_1/garden.clj"
-                                                                       sample-1.main/rules)]
-                                  (println "Wrote bench/sample_1/garden.clj")
-                                  (println "Skipped:" (frequencies skipped)))}
+  test:all
+  {:doc     "Run the test suite for all target platforms."
+   :depends [test test:bb test:jolt test:cljs]}
 
-  bench:sample-1 {:doc  "Time JCSS against Garden on dev/sample_1. Run sample:1:garden first after changing sample 1."
-                  :task (clojure "-M:bench" "-m" "sample-1.bench")}
+  test:coverage
+  {:doc  "Cloverage over jcss.api with the JVM test suite.
+          Writes target/coverage."
+   :task (clojure "-M:test:coverage" "-p" "src" "-s" "test" "-n" "jcss.api"
+                  "-t" ".*-test" "--html" "--lcov" "-o" "target/coverage")}
 
-  profile:sample-1 {:doc  "Profile JCSS on dev/sample_1 with clj-async-profiler. Writes a flamegraph and a summary."
-                    :task (clojure "-M:bench" "-m" "sample-1.profile")}
+  test:snapshot
+  {:doc  "Update ^:snapshot deftest expected values in place.
+          Args: [f-sym ns-sym], defaults to jcss.api/css core-test."
+   :task (apply clojure "-M:test:snapshot" (or (seq *command-line-args*)
+                                               ["jcss.api/css" "core-test"]))}
 
-  coverage      {:doc  "Cloverage over jcss.api with the JVM test suite. Writes target/coverage."
-                 :task (clojure "-M:test:coverage" "-p" "src" "-s" "test" "-n" "jcss.api"
-                                "-t" ".*-test" "--html" "--lcov" "-o" "target/coverage")}
+  test:reports
+  {:doc  "Show the report data and the default printed warning for each invalid-args test case.
+          Optional arg filters by testing label."
+   :task (apply clojure "-M:test:reports" *command-line-args*)}
 
-  test:jolt     {:doc  "Run tests in jolt"
-                 :task (shell "jolt" "-M:test:jolt-test")} 
+  ;; Bench
+  ;; ---------------------------------------------------------------------------
+  bench:jcss-sample-1
+  {:doc         "dev/sample_1/main.clj -> main.css"
+   :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                 io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                 io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
+                 design.kushi/cssyes            {:local/root "../cssyes"}
+                 metosin/malli                  {:mvn/version "0.18.0"}}
+   :requires    ([sample-1.main])
+   :task        (do (sample-1.main/write!)
+                    (println "Wrote dev/sample_1/main.css"))}
 
-  test:cljs     {:doc  "Run tests in cljs, with shadow-cljs and karma"
-                 :task (shell "npm" "test")} 
+  bench:diff-sample-1
+  {:doc         "dev/sample_1/main.clj -> main.css
+                 Check the fast hydration pipeline against the reference one on every style map in sample 1.
+                 Compare main.css with git HEAD."
+   :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                 io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                 io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
+                 design.kushi/cssyes            {:local/root "../cssyes"}
+                 metosin/malli                  {:mvn/version "0.18.0"}}
+   :requires    ([diff-sample-1])
+   :task        (diff-sample-1/-main)}
 
-  snapshot      {:doc  "Update ^:snapshot deftest expected values in place. Args: [f-sym ns-sym], defaults to jcss.api/css core-test."
-                 :task (apply clojure "-M:test:snapshot" (or (seq *command-line-args*)
-                                                        ["jcss.api/css" "core-test"]))}
+  bench:garden-sample-1
+  {:doc         "bench/sample_1/garden.clj, a Garden version of sample 1, for bench:sample-1."
+   :extra-paths ["bench"]
+   :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                 io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                 io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
+                 design.kushi/cssyes            {:local/root "../cssyes"}
+                 metosin/malli                  {:mvn/version "0.18.0"}}
+   :requires    ([sample-1.main] [jcss-to-garden])
+   :task        (let [skipped (jcss-to-garden/write-source! 'sample-1.garden
+                                                            "bench/sample_1/garden.clj"
+                                                            sample-1.main/rules)]
+                  (println "Wrote bench/sample_1/garden.clj")
+                  (println "Skipped:" (frequencies skipped)))}
 
-  readme        {:doc  "Regenerate the at-rule examples in README.md from the :examples metadata of the at-rule fns in jcss.api."
-                 :task (clojure "-M:test:readme")}
+  bench:sample-1
+  {:doc  "Time JCSS against Garden on dev/sample_1.
+          Run bench:garden-sample-1 first after changing sample 1."
+   :task (clojure "-M:bench" "-m" "sample-1.bench")}
 
-  reports       {:doc  "Show the report data and the default printed warning for each invalid-args test case. Optional arg filters by testing label."
-                 :task (apply clojure "-M:test:reports" *command-line-args*)}
+  bench:profile-sample-1
+  {:doc  "Profile JCSS on dev/sample_1 with clj-async-profiler.
+          Writes a flamegraph and a summary."
+   :task (clojure "-M:bench" "-m" "sample-1.profile")}
 
-  test:all      {:doc     "Run the test suite for all target platforms."
-                 :depends [test test:bb test:jolt test:cljs]}
+  ;; Build
+  ;; ---------------------------------------------------------------------------
+  ci
+  {:doc     "Run the CI pipeline of tests and build the JAR."
+   :depends [test:all] ; or just test
+   :task    (clojure "-T:build" "jar")}
 
-  ci            {:doc     "Run the CI pipeline of tests and build the JAR."
-                 :depends [test:all] ; or just test
-                 :task    (clojure "-T:build" "jar")}
+  ci:deploy
+  {:doc     "Run the CI pipeline and deploy the JAR."
+   :depends [ci]
+   :task    (clojure "-T:build" "deploy")}
 
-  ci:deploy     {:doc     "Run the CI pipeline and deploy the JAR."
-                 :depends [ci]
-                 :task    (clojure "-T:build" "deploy")}
+  install
+  {:doc  "Install the JAR locally (build via ci)."
+   :task (clojure "-T:build" "install")}
 
-  install       {:doc  "Install the JAR locally (build via ci)."
-                 :task (clojure "-T:build" "install")}
+  ;; Docs
+  ;; ---------------------------------------------------------------------------
+  docs:readme
+  {:doc  "Regenerate the at-rule examples in README.md from the :examples metadata of the at-rule fns in jcss.api."
+   :task (clojure "-M:test:readme")}
 
-  git-deps-docs
-  {:doc      "Regenerate docs/git-deps.md from the latest tag, or from HEAD if there are no tags yet"
+  docs:git-deps
+  {:doc      "Regenerate docs/git-deps.md from the latest tag.
+              Uses HEAD if there are no tags yet."
    :requires ([babashka.process :as p]
               [clojure.string :as str])
    :task

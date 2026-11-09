@@ -1,8 +1,8 @@
 (ns diff-sample-1
   "Dev only. Checks the fast hydration pipeline against the reference one on
-   sample 1. Run with `bb diff:sample-1`.
+   sample 1. Run with `bb bench:diff-sample-1`.
 
-   Writes dev/sample_1/main.css, as `bb sample:1` does. While it renders,
+   Writes dev/sample_1/main.css, as `bb bench:jcss-sample-1` does. While it renders,
    every style map that css-block* renders is run through both pipelines,
    and the first differences are printed. Last, main.css is compared with git
    HEAD, which must match byte for byte."
