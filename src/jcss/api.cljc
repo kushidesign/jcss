@@ -29,7 +29,6 @@
 ;; STATE
 ;; -----------------------------------------------------------------------------
 
-(def validate? true)
 (def display-examples-for-invalid-values? true)
 (def display-emojis? false)
 
@@ -1856,8 +1855,7 @@
   [sel m {:keys [form fq-fn-sym]}]
   (let [sel             (as-str sel)
         validation-form (list 'rule sel m)
-        m               (if (or (not validate?)
-                                (schemas/valid? ::schemas/ruleset validation-form))
+        m               (if (schemas/valid? ::schemas/ruleset validation-form)
                           m
                           (cleaned-map
                            {:m              m
@@ -1886,8 +1884,7 @@
           (list 'rule s m)
 
           m
-          (if (or (not validate?)
-                  (m/validate ::schemas/ruleset form))
+          (if (m/validate ::schemas/ruleset form)
             m
             (let [bad-keys
                   (invalid-map-keys m schemas/keyframe-name-validator)
@@ -2097,16 +2094,15 @@
       (str "@" (subs (name sym) 3) " "
            (cond-> prelude prelude-fn prelude-fn)
            ";")
-      (when validate?
-        (report/report!
-         (with-location
-          {:jcss.report/type  :invalid-args
-           :jcss.report/level :warning
-           :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
-           :form              form
-           :invalid           {prelude-kind [prelude]}
-           :outcome           :nil-returned}
-          form))))))
+      (report/report!
+       (with-location
+        {:jcss.report/type  :invalid-args
+         :jcss.report/level :warning
+         :fn                (or fq-fn-sym (symbol "jcss.api" (name sym)))
+         :form              form
+         :invalid           {prelude-kind [prelude]}
+         :outcome           :nil-returned}
+        form)))))
 
 (def ^:private at-import-config
   {:sym            'at-import
@@ -2303,7 +2299,7 @@
                          (seq invalid-args)   (assoc :args invalid-args)
                          (seq rulesets)       (assoc :rulesets rulesets)
                          (seq evicted)        (assoc :style-map-entries evicted))]
-    (when (and validate? (seq invalid))
+    (when (seq invalid)
       (report/report!
        (with-location
         {:jcss.report/type  :invalid-args
@@ -2663,8 +2659,7 @@
    (at-keyframes s m nil))
   ([s m {:keys [form fq-fn-sym]}]
    (let [validation-form (list 'at-keyframes s m)
-         valid?          (or (not validate?)
-                             (schemas/valid? ::schemas/at-keyframes validation-form))
+         valid?          (schemas/valid? ::schemas/at-keyframes validation-form)
          name-valid?     (or valid?
                              (schemas/valid? ::schemas/at-keyframes-name s))
          m               (if valid?
@@ -2749,7 +2744,7 @@
                          (not args-valid?)    (assoc :args (vec args))
                          (seq evicted)        (assoc :descriptors evicted))
         ok?            (and prelude-valid? args-valid?)]
-    (when (and validate? (seq invalid))
+    (when (seq invalid)
       (report/report!
        (with-location
         {:jcss.report/type  :invalid-args
@@ -3280,7 +3275,7 @@
                             (not args-valid?)        (assoc :args (vec args))
                             (seq evicted)            (assoc :feature-values evicted))
         ok?               (and font-family-valid? args-valid?)]
-    (when (and validate? (seq invalid))
+    (when (seq invalid)
       (report/report!
        (with-location
         {:jcss.report/type  :invalid-args
@@ -3541,7 +3536,7 @@
    returns a serialized css block with no selector."
   [m]
   (css-block*
-   (if (or (not validate?) (schemas/valid? ::schemas/style-map2 m))
+   (if (schemas/valid? ::schemas/style-map2 m)
      m
      (cleaned-map {:m         m
                    :form      (list 'css m)

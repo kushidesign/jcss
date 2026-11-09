@@ -38,9 +38,7 @@
   (spit "dev/sample_1/bench-jcss.css" (jcss-css))
   (spit "dev/sample_1/bench-garden.css" (garden-css))
   (println (count bench-rules) "rules. Outputs written to dev/sample_1/bench-*.css\n")
-  (let [results [(bench "JCSS, validation on" jcss-css)
-                 (with-redefs [api/validate? false]
-                   (bench "JCSS, validation off" jcss-css))
+  (let [results [(bench "JCSS" jcss-css)
                  (bench "Garden" garden-css)]
         garden-ms (:mean (last results))]
     (println)

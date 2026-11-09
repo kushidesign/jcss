@@ -1,7 +1,6 @@
 (ns sample-1.profile
   "Dev only. Profiles JCSS on sample 1 with clj-async-profiler. Run with
-   `bb profile:sample-1` from the jcss root, or `bb profile:sample-1 validate`
-   to profile with validation on.
+   `bb profile:sample-1` from the jcss root.
 
    Writes dev/sample_1/flamegraph.html, an interactive flamegraph, and prints
    a summary of the collapsed stacks: the jcss and clojure fns with the most
@@ -52,26 +51,24 @@
   (doseq [[f c] (->> m (filter (comp pred key)) (sort-by val >) (take n))]
     (println (format "%6.1f%%  %s" (* 100.0 (/ c total)) f))))
 
-(defn -main [& args]
-  (let [validate? (= "validate" (first args))]
-    (with-redefs [api/validate? validate?]
-      (println "Validation" (if validate? "on" "off") ". Warming up ...")
-      (dotimes [_ 200] (render))
-      (println "Profiling 300 renders ...")
-      (prof/profile {:event :cpu} (dotimes [_ 300] (render)))
-      (let [newest     (fn [suffix]
-                         (->> (.listFiles (io/file "/tmp/clj-async-profiler/results"))
-                              (filter #(str/ends-with? (.getName %) suffix))
-                              (sort-by #(.getName %))
-                              last))
-            flamegraph (newest "flamegraph.html")
-            collapsed  (newest "collapsed.txt")
-            {:keys [total self inclusive]} (summarize collapsed)
-            ours? #(re-find #"^(jcss|malli|clojure)\." %)]
-        (io/copy (io/file flamegraph) (io/file "dev/sample_1/flamegraph.html"))
-        (println "Flamegraph: dev/sample_1/flamegraph.html")
-        (println "Samples:" total)
-        (print-top "Inclusive, jcss fns:" inclusive total #(str/starts-with? % "jcss.") 30)
-        (print-top "Self, clojure/jcss/malli fns:" self total ours? 25)
-        (print-top "Self, any frame:" self total any? 15))))
+(defn -main [& _]
+  (println "Warming up ...")
+  (dotimes [_ 200] (render))
+  (println "Profiling 300 renders ...")
+  (prof/profile {:event :cpu} (dotimes [_ 300] (render)))
+  (let [newest     (fn [suffix]
+                     (->> (.listFiles (io/file "/tmp/clj-async-profiler/results"))
+                          (filter #(str/ends-with? (.getName %) suffix))
+                          (sort-by #(.getName %))
+                          last))
+        flamegraph (newest "flamegraph.html")
+        collapsed  (newest "collapsed.txt")
+        {:keys [total self inclusive]} (summarize collapsed)
+        ours? #(re-find #"^(jcss|malli|clojure)\." %)]
+    (io/copy (io/file flamegraph) (io/file "dev/sample_1/flamegraph.html"))
+    (println "Flamegraph: dev/sample_1/flamegraph.html")
+    (println "Samples:" total)
+    (print-top "Inclusive, jcss fns:" inclusive total #(str/starts-with? % "jcss.") 30)
+    (print-top "Self, clojure/jcss/malli fns:" self total ours? 25)
+    (print-top "Self, any frame:" self total any? 15))
   (shutdown-agents))
