@@ -968,10 +968,23 @@
 (defn tuple? [v] (and (vector? v) (= 2 (count v))))
 
 (defn tags->vecs
+  "Turns each malli Tag in `x` into a [key value] vector, and each other
+   sequential into a vector, at any depth. A vector, or a map entry, with
+   nothing inside it to turn is returned as is rather than copied, so a map
+   entry can stay a map entry."
   [x]
   (cond
+    ;; Tag is a record. Keyword lookup avoids reflection on the JVM.
     (instance? malli.core.Tag x)
-    [(.-key x) (tags->vecs (.-value x))]
+    [(:key x) (tags->vecs (:value x))]
+
+    (vector? x)
+    (loop [i 0 v x]
+      (if (< i (count x))
+        (let [item  (nth x i)
+              item* (tags->vecs item)]
+          (recur (inc i) (if (identical? item item*) v (assoc v i item*))))
+        v))
 
     (sequential? x)
     (mapv tags->vecs x)

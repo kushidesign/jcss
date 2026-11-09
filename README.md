@@ -7,8 +7,6 @@
   <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="88">
 </p>
 
-#
-
 **JCSS** offers an idiomatic syntax for writing CSS in Clojure dialects.
 
 <br>
@@ -39,7 +37,8 @@ The following dialects all pass `jcss-test-suite`:
 <br>
 
 ### Quick tour
-Some basic call signature examples to demonstrate the syntax. All examples return a serialized css ruleset.
+Some basic call signature examples to demonstrate the syntax.<br>
+All examples return a serialized css ruleset.
 
 ```clojure
 (require '[jcss.api :refer [css]])

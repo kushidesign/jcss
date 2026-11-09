@@ -31,6 +31,15 @@
                  :requires    ([sample-1.main])
                  :task        (println "Wrote dev/sample_1/main.css")}
 
+  diff:sample-1 {:doc         "Write dev/sample_1/main.css, check the fast hydration pipeline against the reference one on every style map in sample 1, and compare main.css with git HEAD."
+                 :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
+                               io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
+                               io.github.paintparty/lasertag  {:local/root "../../cljc/lasertag"}
+                               design.kushi/cssyes            {:local/root "../cssyes"}
+                               metosin/malli                  {:mvn/version "0.18.0"}}
+                 :requires    ([diff-sample-1])
+                 :task        (diff-sample-1/-main)}
+
   sample:1:garden {:doc         "Write dev/sample_1/garden.clj, a Garden version of sample 1, for bench:sample-1."
                    :extra-deps  {io.github.paintparty/bling     {:local/root "../../cljc/bling"}
                                  io.github.paintparty/fireworks {:local/root "../../cljc/fireworks"}
@@ -49,6 +58,10 @@
 
   profile:sample-1 {:doc  "Profile JCSS on dev/sample_1 with clj-async-profiler. Writes a flamegraph and a summary."
                     :task (clojure "-M:bench" "-m" "sample-1.profile")}
+
+  coverage      {:doc  "Cloverage over jcss.api with the JVM test suite. Writes target/coverage."
+                 :task (clojure "-M:test:coverage" "-p" "src" "-s" "test" "-n" "jcss.api"
+                                "-t" ".*-test" "--html" "--lcov" "-o" "target/coverage")}
 
   test:jolt     {:doc  "Run tests in jolt"
                  :task (shell "jolt" "-M:test:jolt-test")} 

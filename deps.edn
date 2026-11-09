@@ -78,6 +78,9 @@
                             :jvm-opts      ["-Djdk.attach.allowAttachSelf"
                                             "-XX:+UnlockDiagnosticVMOptions"
                                             "-XX:+DebugNonSafepoints"]}
+                 ;; for `bb coverage`, used with :test. Cloverage over jcss.api.
+                 :coverage {:extra-deps {cloverage/cloverage {:mvn/version "1.2.4"}}
+                            :main-opts  ["-m" "cloverage.coverage"]}
                  ;; for `bb readme`, used with :test
                  :readme    {:extra-paths ["dev"]
                              :main-opts   ["-m" "readme-gen"]}

@@ -1,6 +1,6 @@
 (ns core-test
-  (:require #?(:clj  [clojure.test :refer [deftest is testing]]
-               :cljs [cljs.test :refer-macros [deftest is testing]])
+  (:require #?(:clj  [clojure.test :refer [deftest is testing use-fixtures]]
+               :cljs [cljs.test :refer-macros [deftest is testing use-fixtures]])
             ;; criterium is JVM only, and not on the bb classpath
             #?@(:bb [] :clj [[criterium.core :as crit]])
             [clojure.walk :as walk]
@@ -20,7 +20,12 @@
             [jcss.api :refer [css css-comment at-keyframes at-font-face at-layer at-media at-supports at-container at-scope at-starting-style at-counter-style at-page at-property at-position-try at-view-transition at-font-feature-values at-import at-namespace at-charset stylesheet svg-data-url #_css* #_?css at] :refer-macros [at]]
             [fireworks.sample]
             [lasertag.core :refer [tag-map]]
-            [clojure.set :as set]))
+            [clojure.set :as set]
+            [hydration-diff-test :refer [check-css-block*]]))
+
+;; Every style map rendered by a test here is also checked against the fast
+;; hydration pipeline. See hydration-diff-test.
+(use-fixtures :each check-css-block*)
 
 #_#?(:clj
      (do
@@ -529,6 +534,114 @@
                   (map (fn [i] [(str "--v" i) i]))
                   (range 10))]
       (is (re-find #"(?s)&:hover:not\(\.a\).*&:hover:not\(\.b\)" (css ".x" m))))))
+
+;; Covers branches of the value hydration code (pre-hydrated and the fns it
+;; calls, plus hydrate-css-prop+val) that no other test reaches.
+(deftest hydration-values
+  (testing "css var with a literal fallback"
+    (is (= (css ".a" {:c :$a||10px})
+           ".a {\n  color: var(--a, 10px);\n}")))
+
+  (testing "css var with a css var fallback"
+    (is (= (css ".a" {:c :$a||$b})
+           ".a {\n  color: var(--a, var(--b));\n}")))
+
+  (testing "css var with two fallbacks"
+    (is (= (css ".a" {:c :$a||$b||10px})
+           ".a {\n  color: var(--a, var(--b), 10px);\n}")))
+
+  (testing "css var fallbacks past the second are dropped"
+    (is (= (css ".a" {:c :$a||$b||$c||1px})
+           ".a {\n  color: var(--a, var(--b), var(--c));\n}")))
+
+  (testing "css vars, space-separated"
+    (is (= (css ".a" {:m :$a:$b})
+           ".a {\n  margin: var(--a) var(--b);\n}")))
+
+  (testing "css vars, comma-separated"
+    (is (= (css ".a" {:ff :$a|$b})
+           ".a {\n  font-family: var(--a), var(--b);\n}")))
+
+  (testing "backtick css var and runtime var in a string"
+    (is (= (css ".a" {:w "`$w`"})
+           ".a {\n  width: var(--w);\n}"))
+    (is (= (css ".a" {:w "`w`"})
+           ".a {\n  width: var(--_w);\n}"))
+    (is (= (css ".a" {:w "calc(`$w` + `x`)"})
+           ".a {\n  width: calc(var(--w) + var(--_x));\n}")))
+
+  (testing "tokenized keyword with a css var"
+    (is (= (css ".a" {:border :1px:solid:$c})
+           ".a {\n  border: 1px solid var(--c);\n}")))
+
+  (testing "| in a string separates values, and a trailing | is dropped"
+    (is (= (css ".a" {:ff "a|b"})
+           ".a {\n  font-family: a, b;\n}"))
+    (is (= (css ".a" {:ff "a|"})
+           ".a {\n  font-family: a;\n}")))
+
+  (testing "| in a quoted string inside parens is left alone"
+    (is (= (css ".a" {:bgi "url('a|b')"})
+           ".a {\n  background-image: url('a|b');\n}")))
+
+  (testing "enum value on a full prop name"
+    (is (= (css ".a" {:background-position :t})
+           ".a {\n  background-position: top;\n}")))
+
+  (testing "value not in the prop's enums is used as is"
+    (is (= (css ".a" {:ta :justify})
+           ".a {\n  text-align: justify;\n}"))
+    (is (= (css ".a" {:ta :match-parent})
+           ".a {\n  text-align: match-parent;\n}")))
+
+  (testing "string breakpoint key"
+    (is (= (css ".a" {"media/sm" {:c :red}})
+           ".a {\n  @media(min-width: 640px) {\n    color: red;\n  }\n}")))
+
+  (testing "number values"
+    (is (= (css ".a" {:z-index 2 :opacity 0.5})
+           ".a {\n  opacity: 0.5;\n  z-index: 2;\n}")))
+
+  (testing "cssfn, abs"
+    (is (= (css ".a" {:w '(abs (- :1px :5px))})
+           ".a {\n  width: abs(1px - 5px);\n}")))
+
+  (testing "cssfn, drop-shadow is space-separated"
+    (is (= (css ".a" {:filter '(drop-shadow :4px :2px :3px :black)})
+           ".a {\n  filter: drop-shadow(4px 2px 3px black);\n}")))
+
+  (testing "cssfn, quoted fn nested in a quoted fn"
+    (is (= (css ".a" {:w '(max :1px '(calc (+ :1px :2px)))})
+           ".a {\n  width: max(1px, calc(1px + 2px));\n}")))
+
+  (testing "cssfn, nested infix"
+    (is (= (css ".a" {:w '(calc (+ :1px (* 2 :3px)))})
+           ".a {\n  width: calc(1px + (2 * 3px));\n}")))
+
+  (testing "vector of cssfns"
+    (is (= (css ".a" {:bgi ['(url "a.png") '(url "b.png")]})
+           ".a {\n  background-image: url(a.png), url(b.png);\n}")))
+
+  (testing "vector of numbers, vector of strings"
+    (is (= (css ".a" {:font-weight [400 700]})
+           ".a {\n  font-weight: 400, 700;\n}"))
+    (is (= (css ".a" {:ff ["Arial" "sans-serif"]})
+           ".a {\n  font-family: Arial, sans-serif;\n}")))
+
+  (testing "layer with a cssfn"
+    (is (= (css ".a" {:box-shadow [[:1px '(calc (* 2 :2px)) :red]]})
+           ".a {\n  box-shadow: 1px calc(2 * 2px) red;\n}")))
+
+  (testing "layers mixed with a string"
+    (is (= (css ".a" {:transition [[:opacity :1s] "none"]})
+           ".a {\n  transition: opacity 1s, none;\n}")))
+
+  (testing "hydration inside nested selectors and media queries"
+    (is (= (css ".a" {"&:hover"  {:filter     '(drop-shadow :4px :2px :3px :black)
+                                  :box-shadow [[:1px '(calc (* 2 :2px)) :red]]}
+                      :media/sm {:w          '(max :1px '(calc (+ :1px :2px)))
+                                 :transition [[:opacity :1s] "none"]}})
+           ".a {\n  &:hover {\n    box-shadow: 1px calc(2 * 2px) red;\n    filter: drop-shadow(4px 2px 3px black);\n  }\n  @media(min-width: 640px) {\n    transition: opacity 1s, none;\n    width: max(1px, calc(1px + 2px));\n  }\n}"))))
 
 (deftest svg-data-url-test
   (testing "adds xmlns, single-quotes attrs, encodes #"

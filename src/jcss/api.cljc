@@ -34,6 +34,15 @@
 (def display-emojis? false)
 
 (def config {:convert-symbols-to-css-vars true})
+
+(def ^:dynamic *hydration*
+  "Which pipeline hydrates the values in a style map.
+   :fast       `pre-hydrated-perf`, 2 walks.
+   :reference  `pre-hydrated`, then `hydrate-css-prop+val`, 6 walks. Easier
+               to read and change. A change made here has to be made in the
+               fast pipeline too, see test/hydration_diff_test.cljc.
+   Both give the same output."
+  :fast)
 (def callout-config
   {:type                :warning
    :label               "Malli Schema Error"
@@ -512,10 +521,13 @@
       {:result (walk m)
        :evicted @evicted})))
 
+(def ^:private style-map2-entry-validator
+  (m/validator ::schemas/style-map2-entry))
+
 (defn- with-invalid-style-map-entries-removed
   [m]
   (with-invalid-entries-removed
-    (m/validator ::schemas/style-map2-entry)
+    style-map2-entry-validator
     schemas/maybe-entry-with-style-map-value-validator
     m))
 
@@ -1121,7 +1133,7 @@
              reverse
              vec)))))
 
-(defn hydrated-css-var [s]
+(defn- hydrated-css-var* [s]
   (let [css-comma-separated-coll
         (-> s
             (str/replace #"\|\|" "____*DOUBLE-BAR*____")
@@ -1139,6 +1151,16 @@
              (map #(str/join " " %))
              (str/join ", "))]
     ret))
+
+(defn hydrated-css-var [s]
+  (if (and (not (str/index-of s "|"))
+           (not (str/index-of s ":"))
+           (not (str/index-of s "$"))
+           (not (str/index-of s "____*DOUBLE-BAR*____")))
+    ;; Most values have nothing to split or hydrate, and would come back
+    ;; unchanged.
+    s
+    (hydrated-css-var* s)))
 
 (defn runtime-vars-hydrated [v]
   (let [runtime-vars-hydrated (str+ v)
@@ -1328,10 +1350,12 @@
     x))
 
 (defn kw->cssvar [x]
-  (some->> x
-           (when->> keyword?)
-           name
-           (re-find #"^\$\S+")))
+  (when (keyword? x)
+    (let [s (name x)]
+      ;; Most keywords are not css vars. Checking for the $ first skips the
+      ;; regex for them.
+      (when (str/starts-with? s "$")
+        (re-find #"^\$\S+" s)))))
 
 (defn hydrated-css-var2 [x]
   (or (some->> x kw->cssvar hydrated-css-var)
@@ -1342,6 +1366,18 @@
    not depend on how a multi-line selector is indented."
   [k]
   (str/replace (as-str k) #"\s+" " "))
+
+(defn- sort-by-key
+  "Like `(sort-by keyfn coll)`, but calls `keyfn` once per item rather than
+   twice per comparison. Gives the same order, since both sorts are stable
+   and compare the same keys."
+  [keyfn coll]
+  (if (next coll)
+    (->> coll
+         (mapv (fn [x] [(keyfn x) x]))
+         (sort-by first)
+         (map second))
+    (sort-by keyfn coll)))
 
 (defn- lvfha-rank
   "The position of a selector's leading :link, :visited, :focus, :hover or
@@ -1359,8 +1395,8 @@
 
 (defn- sorted-lvfha [coll]
   (into []
-        (sort-by (comp (juxt lvfha-rank selector-sort-key) first)
-                 coll)))
+        (sort-by-key (comp (juxt lvfha-rank selector-sort-key) first)
+                     coll)))
 
 (defn- keyframe-offset
   "Returns the timeline offset of a keyframe selector such as \"from\", \"to\",
@@ -1376,23 +1412,23 @@
    Keyframe selectors come first, though the two never mix in practice."
   [coll]
   (into []
-        (sort-by #(let [k (as-str (first %))]
-                    (if-let [offset (keyframe-offset k)]
-                      [0 offset]
-                      [1 k]))
-                 coll)))
+        (sort-by-key #(let [k (as-str (first %))]
+                        (if-let [offset (keyframe-offset k)]
+                          [0 offset]
+                          [1 k]))
+                     coll)))
 
 (defn- sorted-nested [coll]
   (into []
-        (sort-by (comp selector-sort-key first)
-                 coll)))
+        (sort-by-key (comp selector-sort-key first)
+                     coll)))
 
 (defn- sorted-mqs [coll]
-  (sort-by (fn [[k]]
-             (first
-              (keep-indexed (fn [i x] (when (= x k) i))
-                            @hydrated-breakpoints)))
-           coll))
+  (sort-by-key (fn [[k]]
+                 (first
+                  (keep-indexed (fn [i x] (when (= x k) i))
+                                @hydrated-breakpoints)))
+               coll))
 
 (defn- with-ordered-bits [x]
   (or (and (vec-of-vecs? x)
@@ -1459,6 +1495,94 @@
       [hp val])
     x))
 
+;; -----------------------------------------------------------------------------
+;; ## Fast pipeline
+;; -----------------------------------------------------------------------------
+
+;; `pre-hydrated-perf` does what `pre-hydrated` and then
+;; `(postwalk hydrate-css-prop+val)` do, in 2 walks instead of 6. It calls the
+;; same fns in the same order, so a change to one of them reaches both
+;; pipelines. A change to the order of the passes in `pre-hydrated` has to be
+;; made here too. test/hydration_diff_test.cljc checks that the two agree.
+
+(defn- walk-down-up
+  "Does `(->> form (prewalk down) (postwalk up))` in one walk. `down` is
+   applied to each node on the way down, before its children are walked, and
+   `up` on the way back up."
+  [down up form]
+  (walk/walk (partial walk-down-up down up) up (down form)))
+
+(defn- dequoted-cssfn
+  "Pass 2 of `pre-hydrated`, for one node. Only a seq can be a quoted css
+   fn, so the schema check is skipped for anything else."
+  [x]
+  (if (seq? x) (dequote-cssfn x) x))
+
+(defn- hydrated-css-var+cssfn
+  "Passes 1 and 3 of `pre-hydrated`, for one node. Pass 1 only changes
+   keywords, and pass 3 only seqs, so each one's schema check is skipped for
+   anything else."
+  [x]
+  (cond (keyword? x) (hydrated-css-var2 x)
+        (seq? x)     (hydrated-cssfn x)
+        :else        x))
+
+(defn- hydrated-css-var+cssfn+vectors
+  "Passes 1, 3 and 4 of `pre-hydrated`, for one node."
+  [x]
+  (hydrate-vectors-containing-css-value-vectors (hydrated-css-var+cssfn x)))
+
+(defn- hydrated-walk-1
+  "Passes 1 to 4 of `pre-hydrated`, in one walk. Pass 2 dequotes on the way
+   down. Passes 1, 3 and 4 run on the way up.
+
+   Pass 4 is skipped inside a css fn. In `pre-hydrated`, pass 3 has turned
+   each css fn, with everything in it, into a string before pass 4 runs, so
+   pass 4 never sees inside one. Running it there would change output, e.g.
+   '(foo [:x [[:1px:2px :b]]]) would give foo(x 1px 2px b) instead of
+   foo(x 1px:2px b)."
+  [form]
+  (let [x (dequoted-cssfn form)]
+    (if (and (seq? x) (cssfn? x))
+      (walk/walk (partial walk-down-up dequoted-cssfn hydrated-css-var+cssfn)
+                 hydrated-css-var+cssfn
+                 x)
+      (walk/walk hydrated-walk-1 hydrated-css-var+cssfn+vectors x))))
+
+(defn- hydrated-layered-values+css-prop+val
+  "Pass 5 of `pre-hydrated`, then `hydrate-css-prop+val`, for one node.
+
+   Pass 5 returns a plain vector for a map entry it changes. In
+   `pre-hydrated` that vector goes back into its map, and is a map entry
+   again by the time `hydrate-css-prop+val` walks the map. Here it is turned
+   back into a map entry, since `hydrate-css-prop+val` only works on those."
+  [x]
+  (let [y (hydrate-layered-values x)]
+    (hydrate-css-prop+val
+     (if (and (map-entry? x) (not (identical? x y)))
+       (first {(nth y 0) (nth y 1)})
+       y))))
+
+(defn- pre-hydrated-perf
+  "Same output as
+   `(->> coll pre-hydrated (postwalk hydrate-css-prop+val))`, in 2 walks.
+
+   Walk 1 is passes 1 to 4, see `hydrated-walk-1`. Pass 2 dequotes top-down,
+   so it runs on the way down. Passes 1, 3 and 4 run on the way up. Pass 1
+   can run after pass 2 because it only changes keywords, which pass 2 never
+   looks at.
+
+   Walk 2 is pass 5, then `hydrate-css-prop+val`. Pass 5 cannot join walk 1,
+   because it must not change a node before pass 4 has seen that node's
+   parent. For example, in {:box-shadow [[:a [:b :c]] [:1px :2px]]} pass 4
+   leaves the value alone, because [:a [:b :c]] is not a layer. Then pass 5
+   turns [:a [:b :c]] into [:a \":b, :c\"]. If pass 5 ran first, the value
+   would look like a list of layers to pass 4."
+  [coll]
+  (->> coll
+       hydrated-walk-1
+       (postwalk hydrated-layered-values+css-prop+val)))
+
 (defn- map->vec [v]
   (if (map? v) (into [] v) v))
 
@@ -1515,14 +1639,22 @@
 (defn cleaned [coll]
   coll)
 
+(defn- hydrated
+  "Hydrates the values in `coll` with the pipeline `*hydration*` names."
+  [coll]
+  (case *hydration*
+    :fast      (pre-hydrated-perf coll)
+    :reference (->> coll
+                    pre-hydrated
+                    (postwalk hydrate-css-prop+val))))
+
 (defn css-block* [x]
   (if (string? x)
     x
     (let [grouped-css-declarations
           (->> x
                cleaned
-               pre-hydrated
-               (postwalk hydrate-css-prop+val)
+               hydrated
                vector
                top-level-maps->vecs
                hydrated-stacks)]
