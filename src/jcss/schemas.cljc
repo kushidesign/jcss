@@ -1000,8 +1000,7 @@
 
 (defn conformed-args
   "Returns a map of {:conformed-args parsed-args :invalid-args invalid-args}.
-  Partitions args into valid/invalid, then parses the valid portion.
-  Mirrors the interface of jcss.specs/conformed-args."
+   Partitions args into valid/invalid, then parses the valid portion."
   [args]
   (let [all-valid?   (valid? ::sx-args args)
         valid-args   (if all-valid? args
