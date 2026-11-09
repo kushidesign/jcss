@@ -101,7 +101,7 @@ All examples return a serialized css ruleset.
       
 
 ;; CSS value lists use vector notation
-(css .foo 
+(css ".foo" 
      {:font-family ["FiraCodeRegular" "Consolas" "monospace"]})
 
 
@@ -144,8 +144,11 @@ All examples return a serialized css ruleset.
 - [Nesting syntax](#nesting-syntax)<br>
 - [Media queries and breakpoints](#media-queries-and-breakpoints)<br>
 - [Light Dark Mode](#using-light-dark-mode)<br>
+- [CSS functions](#css-functions)<br>
+- [Invalid input and warnings](#invalid-input-and-warnings)<br>
 - [Defining CSS at-rules](#defining-css-at-rules)<br>
 - [Injecting stylesheets](#injecting-stylesheets)<br>
+- [Hydration pipelines](#hydration-pipelines)<br>
 
 
 <br>
@@ -354,7 +357,7 @@ The example below uses `:$red-500`, which will set the `color` property to
 that is predefined within a design token system.
 
 ```Clojure
-(css .foo {:color :$red-500})
+(css ".foo" {:color :$red-500})
 ```
 <br>
 
@@ -362,7 +365,7 @@ that is predefined within a design token system.
 JCSS supports standard CSS nesting:
 
 ```Clojure
-(css .foo 
+(css ".foo" 
     {:color   :silver
      :&:hover {:color           :blue
                :text-decoration :underline})
@@ -380,7 +383,7 @@ The above example produces the following css:
 ```
 
 ```Clojure
-(css .foo 
+(css ".foo" 
     {:color   :silver
      "& p"    {:color :black})
 ```
@@ -395,7 +398,7 @@ produces:
 ```
 Note that `&` must not be followed directly by an element name. `"&span"` is not valid nested CSS, so it is reported and left out of the output. Use `"& span"` instead:
 ```Clojure
-(css .foo 
+(css ".foo" 
     {:color   :silver
      "& span" {:color :red}})
 ```
@@ -425,7 +428,7 @@ on the JVM, even though Babashka reads it:
 
 `&` can also come after a selector, which matches an element that is both the parent and the selector. `p&` and `.bar&` are valid because the element name or class comes first:
 ```Clojure
-(css .foo 
+(css ".foo" 
     {:p&    {:color :black}
      :.bar& {:color :red}})
 ```
@@ -444,7 +447,7 @@ Produces:
 
 Compare with a space, which makes a descendant selector. Here `&` can appear anywhere in the selector:
 ```Clojure
-(css .foo 
+(css ".foo" 
     {"a & .gold" {:color :gold}})
 ```
 Produces:
@@ -459,7 +462,7 @@ Produces:
 
 The following examples are invalid and will be reported and removed from the output, because an element name, an underscore or a hyphen cannot directly follow `&`:
 ```Clojure
-(css .foo 
+(css ".foo" 
     {:color :silver
      :&p    {:color :black}
      :&-bar {:color :red}})
@@ -513,7 +516,7 @@ The above example produces the following css:
 `JCSS` supports a special syntax for predefined breakpoints:
 
 ```Clojure
-(css .foo
+(css ".foo"
      {:font-size :18px
       :media/md  {:font-size :22px}})
 ```
@@ -559,7 +562,7 @@ Any namespaced keyword that you use for nested styles under a breakpoint must co
 
 You can of course use an explicit string for a custom breakpoint
 ```Clojure
-(css .foo
+(css ".foo"
      {:font-size                   :18px
       "@media (min-width: 2020px)" {:font-size :22px}})
 ```
@@ -569,7 +572,7 @@ You can of course use an explicit string for a custom breakpoint
 ## Light and Dark mode 
 
 ```Clojure
-(css .foo 
+(css ".foo" 
      {:color            '(light-dark :black :white)
       :background-color '(light-dark :white :black)})
 ```
@@ -661,7 +664,7 @@ values of multiple other CSS properties simultaneously. With JCSS, you can
 write them like this:
 
 <!-- ;; with tokenized keyword
-(css .foo {:border 1px:solid:black}) -->
+(css ".foo" {:border :1px:solid:black}) -->
 ```Clojure
 ;; with a nested vector (similar to garden-css)
 (css ".foo" {:border [[:1px] [:solid] [:black]]})
@@ -698,7 +701,7 @@ The above will resolve to the following css declaration:
 The example below uses a list of css shorthand values in order to render
 multiple text-shadows in different colors:
 ```Clojure
-(css ".foo" {:text-shadow [[5px :5px :10px :red] [:5px :-5px :10px :blue]]})
+(css ".foo" {:text-shadow [[:5px :5px :10px :red] [:-5px :-5px :10px :blue]]})
 ```
 
 The above will resolve to the following css declaration:
@@ -711,6 +714,92 @@ The above will resolve to the following css declaration:
 <br>
 <br>
 
+
+## CSS Functions
+Write a CSS function as a quoted list. The first item is the function name, and
+the rest are its arguments:
+
+```Clojure
+(css ".foo" {:grid-template-columns '(minmax 0 :1fr)})
+```
+```css
+.foo {
+  grid-template-columns: minmax(0, 1fr);
+}
+```
+
+Arguments are separated by commas. A vector inside the list becomes one
+argument made of space-separated values:
+
+```Clojure
+(css ".foo" {:background-image '(linear-gradient [:to :right] [:red :0%] [:blue :100%])})
+```
+```css
+.foo {
+  background-image: linear-gradient(to right, red 0%, blue 100%);
+}
+```
+
+Some functions take space-separated arguments instead. These are the color
+functions (`rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`,
+`color`) and `drop-shadow`. A color function with one argument more than its
+channels gets a `/` before the last one, the alpha:
+
+```Clojure
+(css ".foo" {:color  '(oklch :70% 0.1 250 0.5)
+             :filter '(drop-shadow :4px :2px :3px :black)})
+```
+```css
+.foo {
+  color: oklch(70% 0.1 250 / 0.5);
+  filter: drop-shadow(4px 2px 3px black);
+}
+```
+
+### calc and arithmetic
+`calc` and `abs` take one argument. Arithmetic uses prefix notation with `+`,
+`-`, `*` and `/`, and can be nested:
+
+```Clojure
+(css ".foo" {:width '(calc (- :100% (* 2 :$gutter)))})
+```
+```css
+.foo {
+  width: calc(100% - (2 * var(--gutter)));
+}
+```
+
+A function inside another function can be quoted or not. Both
+`'(max :200px (calc (* 2 :$unit)))` and `'(max :200px '(calc (* 2 :$unit)))`
+give `max(200px, calc(2 * var(--unit)))`.
+
+### Building CSS functions in code
+A CSS function can also be built by your own code, for example to compute a
+value from an argument. Any list or seq whose first item is a symbol works,
+whether it comes from `list`, `cons`, `concat`, `map` or syntax-quote:
+
+```Clojure
+(defn spacing [n]
+  (list 'calc (list '* n :$space-unit)))
+
+(defn widest [sizes]
+  (cons 'max sizes))
+
+(css ".foo" {:padding (spacing 3)
+             :width   (widest [:200px :50% :$min-width])})
+```
+```css
+.foo {
+  padding: calc(3 * var(--space-unit));
+  width: max(200px, 50%, var(--min-width));
+}
+```
+
+With syntax-quote, unquote each function name with `~'`, otherwise it gets
+namespace-qualified: `` `(~'calc (~'* ~n :4px)) ``.
+
+<br>
+<br>
 
 ## Terse grammer
 
@@ -809,6 +898,40 @@ shorthand syntax:
 <!-- TODO maybe just link to source? -->
 See the complete list of supported enum values
 [here](https://github.com/kushidesign/kushi/blob/main/doc/kushi-shorthand-reference.md).
+
+<br>
+<br>
+
+## Invalid Input and Warnings
+JCSS validates everything you pass to it. An invalid entry in a style map, such
+as an unknown property or a malformed value, is removed from the output, and a
+warning is printed that shows the call, the invalid entries and why they are
+invalid. The rest of the CSS is still produced.
+
+To silence the warnings, bind `jcss.report/*reporter*` to a function that
+ignores them. Invalid entries are still removed:
+
+```Clojure
+(require '[jcss.report :as report])
+
+(binding [report/*reporter* (fn [_])]
+  (css ".foo" {:color :red
+               :s     {:color :blue}}))
+;; => ".foo {\n  color: red;\n}"
+```
+
+To collect the warnings as data instead, for example in a test, use
+`jcss.report/capture`. It returns the result and a vector of report maps:
+
+```Clojure
+(report/capture (css ".foo" {:color :red
+                             :s     {:color :blue}}))
+;; => {:result  ".foo {\n  color: red;\n}"
+;;     :reports [{:jcss.report/type :invalid-args
+;;                :invalid          {:style-map-entries [[:s {:color :blue}]]}
+;;                :outcome          :stripped
+;;                ...}]}
+```
 
 <br>
 <br>
@@ -1198,3 +1321,24 @@ performance):
                     :styles {:normal [400]}})
 ```
 <br>
+
+<br>
+<br>
+
+## Hydration Pipelines
+JCSS turns the values in a style map into CSS text (CSS vars, CSS functions,
+value lists, shorthand values and so on) with one of two pipelines. Both give
+the same output.
+
+- `:fast`, the default, walks each style map twice.
+- `:reference` walks each style map six times, once per kind of value. It is
+  easier to read and change, and is kept as the definition of correct output.
+
+`jcss.api/*hydration*` selects the pipeline. You should not need to change it.
+It is there for comparing the two, or for ruling out the fast pipeline when
+looking into unexpected output:
+
+```Clojure
+(binding [jcss.api/*hydration* :reference]
+  (css ".foo" {:color :red}))
+```
