@@ -230,7 +230,7 @@
    "text-transform"            {:tier 1,
                                 :vals {"u"  "uppercase",
                                        "l"  "lowercase",
-                                       "c"  "captitalize",
+                                       "c"  "capitalize",
                                        "fw" "full-width"}}
    "text-underline-offset"     {:tier 2}
    "text-underline-position"   {:tier 2,
@@ -247,7 +247,7 @@
                                        "m"  "middle"}}
    "visibility"                {:tier 2                                         
                                 :vals {"h" "hidden"
-                                       "v" "visibile"
+                                       "v" "visible"
                                        "c" "collapse"}}
    "white-space"               {:tier 1,
                                 :vals {"n"  "nowrap"
@@ -410,7 +410,7 @@
                        "text-decoration-thickness" {"ff" "from-font"},
                        "text-transform"            {"u"  "uppercase",
                                                     "l"  "lowercase",
-                                                    "c"  "captitalize",
+                                                    "c"  "capitalize",
                                                     "fw" "full-width"},
                        "vertical-align"            {"b"  "baseline",
                                                     "s"  "sub",
@@ -445,7 +445,7 @@
                                                     "i" "inset",
                                                     "o" "outset"},
                        "visibility"                {"h" "hidden"
-                                                    "v" "visibile"
+                                                    "v" "visible"
                                                     "c" "collapse"},
                        "text-decoration"           {"u"  "underline"
                                                     "o"  "overline"

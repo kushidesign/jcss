@@ -188,31 +188,32 @@
 ;; # Quirk corpus
 ;; -----------------------------------------------------------------------------
 
-;; Inputs whose output is odd, listed in the pre-hydrated-perf plan. They are
-;; not pinned to an expected value. The two pipelines only have to agree.
+;; Inputs whose output was odd in the pre-hydrated-perf plan, or depends on
+;; the order of the passes. The two pipelines only have to agree. The ones
+;; that were bugs are fixed, and pinned in core-test/hydration-bug-fixes.
 
 (def quirk-corpus
   [;; pass 5 rewrites the inner [kw [scalars]] pair after pass 4 has already
    ;; skipped the outer value
    {:box-shadow [[:a [:b :c]] [:1px :2px]]}
-   ;; keywords in a vector keep their colons until pass 6 splits on them
+   ;; keywords in a vector (was: doubled spaces)
    {:font-family [:a :b]}
    {:transition [[:opacity :1s] :none]}
    ;; a :$ map key is hydrated
    {:$foo :red}
-   ;; :expression glues the fn name to its arg
+   ;; :expression fns with an arg that is not arithmetic (was: calc 10px)
    {:width '(calc :10px)}
    {:width '(calc (max :1px :2px))}
-   ;; quote around a non-list
+   ;; quote around a non-list (was: quote(a))
    {:width '(max :1px ':a)}
-   ;; enums are skipped for a shorthand prop in a vector of vectors
+   ;; shorthand values under a shorthand prop in layers (was: t l)
    {:bgp [[:t :l]]}
    {:background-position [[:t :l]]}
    ;; two keys that hydrate to the same prop, in maps above and below the
    ;; 8-entry array map limit
    {:c :red :color :blue}
    (into {:c :red :color :blue} (map (fn [i] [(keyword (str "--v" i)) i])) (range 10))
-   ;; seqs that are not lists are never hydrated as css fns
+   ;; css fns built as seqs rather than lists (was: rejected as invalid)
    {:width (cons 'max (list :1px :2px))}
    {:width (map identity '(max :1px :2px))}
    ;; pass 4 never sees inside a css fn
@@ -297,7 +298,8 @@
 
 (defn- gen-cssfn*
   "A css fn list nested up to `depth` levels. Nested fns are sometimes
-   quoted, which is what dequote-cssfn removes."
+   quoted, which is what dequote-cssfn removes. Some fns are built with cons
+   or concat rather than as lists, as code that builds a css fn would."
   [depth]
   (let [arg (if (zero? depth)
               gen-fn-arg-leaf
@@ -305,8 +307,14 @@
                               [1 (gen-cssfn* (dec depth))]
                               [1 (gen/fmap #(list 'quote %) (gen-cssfn* (dec depth)))]]))]
     (gen/frequency
-     [[4 (gen/fmap (fn [[f args]] (apply list f args))
-                   (gen/tuple (gen/elements fn-heads) (gen/vector arg 1 5)))]
+     [[4 (gen/fmap (fn [[f args build]]
+                     (case build
+                       :list   (apply list f args)
+                       :cons   (cons f args)
+                       :concat (concat [f] args)))
+                   (gen/tuple (gen/elements fn-heads)
+                              (gen/vector arg 1 5)
+                              (gen/elements [:list :list :cons :concat])))]
       [2 (gen/fmap (fn [[f op args]] (list f (apply list op args)))
                    (gen/tuple (gen/elements '[calc abs])
                               (gen/elements infix-ops)

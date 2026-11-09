@@ -410,14 +410,16 @@
 
 ;; ## Schemas for css-values -----------------------------------------------
 
+     ;; seq? rather than list?, so a css fn built with cons, concat or
+     ;; syntax-quote works like a quoted literal.
      ::cssfn-list
-     [:fn #(and (list? %) (symbol? (first %)))]
+     [:fn #(and (seq? %) (symbol? (first %)))]
 
      ::quoted-cssfn-list
      [:fn #(and (seq? %)
                 (= 2 (count %))
                 (= 'quote (first %))
-                (and (list? (second %)) (symbol? (first (second %)))))]
+                (and (seq? (second %)) (symbol? (first (second %)))))]
 
      ::cssfn
      [:or ::quoted-cssfn-list ::cssfn-list]
@@ -626,7 +628,7 @@
       [:fn valid-style-map?]]
 
      ::style-map-for-style-attribute
-     [:map-of ::css-prop-for-style-attribute [:or ::css-value [:fn list?]]]
+     [:map-of ::css-prop-for-style-attribute [:or ::css-value [:fn seq?]]]
 
 ;; ## Schemas for prop reordering ------------------------------------------
 

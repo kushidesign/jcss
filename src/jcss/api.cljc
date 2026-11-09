@@ -1169,16 +1169,21 @@
 
 
 ;; Should this be multi-arity so we can do `(hydrated-val :1px:solid:red)` ?
+(defn- shorthand-values-expanded
+  "Replaces each token of `v` that is a shorthand value in `enums` with its
+   full value. Tokens are separated by whitespace, `:`, `|` or `,`, so
+   \"t:l\" becomes \"top:left\" for background-position."
+  [enums v]
+  (str/replace v #"[^\s:|,]+" #(get enums % %)))
+
 (defn hydrated-val
   "For hydrating values that are potentially shorthand or cssvars."
   [p v]
-  (let [v (as-str v)
-        p (as-str p)]
-    (if-let [m (and (not (re-find #"[-: ]" v))
-                    (get-in terse/shorthand-syntax
-                            [:enums p]))]
-      (get m v (runtime-vars-hydrated v))
-      (runtime-vars-hydrated v))))
+  (let [v     (as-str v)
+        enums (get-in terse/shorthand-syntax [:enums (as-str p)])]
+    (runtime-vars-hydrated (if enums
+                             (shorthand-values-expanded enums v)
+                             v))))
 
 
 (defn hydrated-prop
@@ -1223,7 +1228,7 @@
 (defn- hydrate-vector-values [prop v]
   (cond
     (schemas/valid? ::schemas/vector-of-scalars v)
-    [prop (str/join ", " v)]))
+    [prop (str/join ", " (map as-str v))]))
 
 (defn hydrate-vectors-containing-css-value-vectors
   "For hydrating values represented as nested vectors.
@@ -1241,13 +1246,14 @@
                             (when-> #(= (count %) 2)))]
     (if (and (or (string? prop) (keyword? prop))
              (schemas/valid? ::schemas/vector-containing-css-value-vectors v))
-      [prop
-       (mapv #(if (vector? %)
-                (let [children->strs
-                      (mapv (fn [x] (hydrated-val prop x)) %)]
-                  (str/join " " children->strs))
-                %)
-             v)]
+      (let [full-prop (hydrated-prop (as-str prop))]
+        [prop
+         (mapv #(if (vector? %)
+                  (let [children->strs
+                        (mapv (fn [x] (hydrated-val full-prop x)) %)]
+                    (str/join " " children->strs))
+                  %)
+               v)])
       x)
     x))
 
@@ -1266,16 +1272,18 @@
 (defn- cssfn? [x]
   (schemas/valid? ::schemas/cssfn x))
 
-(defn- quoted-cssfn? [x]
-  (schemas/valid? ::schemas/quoted-cssfn-list x))
-
-(defn- normalized-css-fn-seq*
-  "If cssfn list is a Cons like `(quote (calc (+ 1 2)))`, it gets converted to
-   `(calc (+ 1 2))`"
-  [v]
-  (if (schemas/valid? ::schemas/quoted-cssfn-list v)
-    (second v)
-    v))
+(defn- wrapped-in-parens?
+  "True if `s` is a single group in parens, such as \"(1px + 2px)\". False
+   for \"(1px) + (2px)\", whose first paren closes before the end."
+  [s]
+  (and (str/starts-with? s "(")
+       (loop [i 0 depth 0]
+         (if (= i (count s))
+           false
+           (let [depth (case (nth s i) \( (inc depth) \) (dec depth) depth)]
+             (if (zero? depth)
+               (= i (dec (count s)))
+               (recur (inc i) depth)))))))
 
 (defn- cssfn-arg [x]
   (if (vector? x)
@@ -1309,16 +1317,18 @@
     (let [[cssfn-sym & args]        x
           {:keys [kind channels]} (get jcss.data/cssfn-syntax cssfn-sym)]
       (case kind
+        ;; Built with str/join rather than pr-str, so that a bound
+        ;; *print-length* cannot cut the result short.
         :infix
-        (->> args
-             (mapv cssfn-arg)
-             (interpose cssfn-sym)
-             pr-str)
+        (str "(" (str/join (str " " cssfn-sym " ") (map cssfn-arg args)) ")")
 
-        ;; Does not need to be wrapped in "()", and always take single,
-        ;; first arg, which should be a css arithmetic fn like '(+ 1 3)
+        ;; Takes a single arg. An arithmetic arg like '(+ 1 3) is already
+        ;; wrapped in "()", anything else gets wrapped here.
         :expression
-        (str cssfn-sym (first args))
+        (let [arg (str (cssfn-arg (first args)))]
+          (if (wrapped-in-parens? arg)
+            (str cssfn-sym arg)
+            (str cssfn-sym "(" arg ")")))
 
         :space
         (let [args (mapv cssfn-arg args)
@@ -1344,9 +1354,14 @@
                  (mapv (partial hydrated-val nil) x))))
     x))
 
-(defn dequote-cssfn [x]
-  (if (quoted-cssfn? x)
-    (normalized-css-fn-seq* x)
+(defn dequote-cssfn
+  "Removes a quote, so '(max :1px '(calc ...)) and '(max :1px ':a) work as
+   if the inner quote were not there."
+  [x]
+  (if (and (seq? x)
+           (= 2 (count x))
+           (= 'quote (first x)))
+    (second x)
     x))
 
 (defn kw->cssvar [x]
@@ -1576,7 +1591,7 @@
    because it must not change a node before pass 4 has seen that node's
    parent. For example, in {:box-shadow [[:a [:b :c]] [:1px :2px]]} pass 4
    leaves the value alone, because [:a [:b :c]] is not a layer. Then pass 5
-   turns [:a [:b :c]] into [:a \":b, :c\"]. If pass 5 ran first, the value
+   turns [:a [:b :c]] into [:a \"b, c\"]. If pass 5 ran first, the value
    would look like a list of layers to pass 4."
   [coll]
   (->> coll
@@ -2018,7 +2033,7 @@
 
 (defn- wrap-strings-in-cssfns [x]
   (if-let [css-fn (some-> x
-                          (when-> list?)
+                          (when-> seq?)
                           first
                           (when-> #(contains? #{'local 'url 'format} %)))]
     (if-let [s (some-> x

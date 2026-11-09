@@ -643,6 +643,65 @@
                                  :transition [[:opacity :1s] "none"]}})
            ".a {\n  &:hover {\n    box-shadow: 1px calc(2 * 2px) red;\n    filter: drop-shadow(4px 2px 3px black);\n  }\n  @media(min-width: 640px) {\n    transition: opacity 1s, none;\n    width: max(1px, calc(1px + 2px));\n  }\n}"))))
 
+(deftest hydration-bug-fixes
+  (testing "keywords in a comma-separated list"
+    (is (= (css ".a" {:font-family [:serif :sans-serif]})
+           ".a {\n  font-family: serif, sans-serif;\n}"))
+    (is (= (css ".a" {:font-family [:1px:solid:red :b]})
+           ".a {\n  font-family: 1px solid red, b;\n}")))
+
+  (testing "keywords in layers mixed with scalars"
+    (is (= (css ".a" {:transition [[:opacity :1s] :none]})
+           ".a {\n  transition: opacity 1s, none;\n}")))
+
+  (testing "calc and abs with an arg that is not arithmetic"
+    (is (= (css ".a" {:w '(calc :10px)})
+           ".a {\n  width: calc(10px);\n}"))
+    (is (= (css ".a" {:w '(calc (max :1px :2px))})
+           ".a {\n  width: calc(max(1px, 2px));\n}"))
+    (is (= (css ".a" {:w '(abs :-5px)})
+           ".a {\n  width: abs(-5px);\n}"))
+    (is (= (css ".a" {:w '(calc "(1px) + (2px)")})
+           ".a {\n  width: calc((1px) + (2px));\n}")))
+
+  (testing "arithmetic is not cut short by *print-length*"
+    (is (= (binding [*print-length* 2]
+             (css ".a" {:w '(calc (+ :1px :2px :3px))}))
+           ".a {\n  width: calc(1px + 2px + 3px);\n}")))
+
+  (testing "shorthand values in layers, under a shorthand prop"
+    (is (= (css ".a" {:bgp [[:t :l]]})
+           ".a {\n  background-position: top left;\n}")))
+
+  (testing "shorthand values in a tokenized value or a string"
+    (is (= (css ".a" {:bgp :t:l})
+           ".a {\n  background-position: top left;\n}"))
+    (is (= (css ".a" {:bgp "c t"})
+           ".a {\n  background-position: center top;\n}")))
+
+  (testing "shorthand values that were misspelled"
+    (is (= (css ".a" {:text-transform :c})
+           ".a {\n  text-transform: capitalize;\n}"))
+    (is (= (css ".a" {:visibility :v})
+           ".a {\n  visibility: visible;\n}")))
+
+  (testing "a quoted keyword inside a cssfn"
+    (is (= (css ".a" {:w '(max :1px ':a)})
+           ".a {\n  width: max(1px, a);\n}")))
+
+  (testing "cssfns built in code as seqs rather than lists"
+    (let [n 3]
+      (is (= (css ".a" {:w `(~'calc (~'* ~n :4px))})
+             ".a {\n  width: calc(3 * 4px);\n}"))
+      (is (= (css ".a" {:w (cons 'calc (list (list '* n :4px)))})
+             ".a {\n  width: calc(3 * 4px);\n}"))
+      (is (= (css ".a" {:w (concat '(max :1px) [:2px])})
+             ".a {\n  width: max(1px, 2px);\n}"))
+      (is (= (css ".a" {:w (cons 'max (map #(keyword (str % "px")) [1 2 3]))})
+             ".a {\n  width: max(1px, 2px, 3px);\n}"))
+      (is (= (at-font-face {:font-family "Bang" :src (cons 'url ["bang.otf"])})
+             "@font-face {\n  font-family: \"Bang\";\n  src: url(\"bang.otf\");\n}")))))
+
 (deftest svg-data-url-test
   (testing "adds xmlns, single-quotes attrs, encodes #"
     (is (= (svg-data-url [:svg {:viewBox "0 0 10 6"}
