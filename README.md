@@ -7,22 +7,22 @@
   <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="88">
 </p>
 
-**JCSS** offers an idiomatic syntax for writing CSS in Clojure dialects.
+**CSS syntax for Clojure dialects.**<br>
+<sub>Works with Clojure, ClojureScript(Node), Babashka, and Jolt</sub>
 
 <br>
 
 ### Key features:
 - Define styles with Clojure hashmap syntax 
 - Produces modern (2026), standardized, idiomatic, nested CSS
-- Rich, robust, actionable humanized warnings.
-- Simplified syntax for CSS vars
-- List notation for CSS functions
-- Prefix notation for `calc` CSS function
-- Keyframe animations
-- Font-face declarations
+- Rich, robust, and actionable humanized warnings via Malli.
+- `$` syntax for CSS vars: `:$foo` -> `var(--foo)`
+- List notation for CSS functions: `'(linear-gradient :red :blue)`
+- Prefix notation for CSS `calc`: `'(calc (* 2 :$my-width))`
+- Supports all CSS `@`-rules such as `@keyframes` and `@font-face`
 - Loading helpers for web fonts and icons
 - Stylesheet injection helpers
-- Optional syntax lowering via `LightningCSS`
+- Optional syntax lowering via [`LightningCSS`](https://lightningcss.dev/)
 
 <br>
 
@@ -135,6 +135,8 @@ All examples return a serialized css ruleset.
 ```
 
 <br>
+
+<!-- TODO - Reorder -->
 
 ## Table of Contents
 
@@ -1329,14 +1331,14 @@ performance):
 <br>
 <br>
 
+<!--
 ## Hydration Pipelines
 JCSS turns the values in a style map into CSS text (CSS vars, CSS functions,
 value lists, shorthand values and so on) with one of two pipelines. Both give
 the same output.
 
 - `:fast`, the default, walks each style map twice.
-- `:reference` walks each style map six times, once per kind of value. It is
-  easier to read and change, and is kept as the definition of correct output.
+- `:reference` is the legecy pipeline which walks each style map six times, once per kind of value. It is easier to read and change, and is kept as the definition of correct output.
 
 `jcss.api/*hydration*` selects the pipeline. You should not need to change it.
 It is there for comparing the two, or for ruling out the fast pipeline when
@@ -1346,3 +1348,4 @@ looking into unexpected output:
 (binding [jcss.api/*hydration* :reference]
   (css ".foo" {:color :red}))
 ```
+-->

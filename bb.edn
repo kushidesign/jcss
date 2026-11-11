@@ -125,8 +125,30 @@
   ;; Docs
   ;; ---------------------------------------------------------------------------
   docs:readme
-  {:doc  "Regenerate the at-rule examples in README.md from the :examples metadata of the at-rule fns in jcss.api."
-   :task (clojure "-M:test:readme")}
+  {:doc      "Regenerate the at-rule examples in README.md from the :examples metadata of the at-rule fns in jcss.api, and update the version numbers in README.md to match the latest tag (v0.2.0 -> 0.2.0). Leaves the version numbers alone if there are no tags yet."
+   :requires ([babashka.process :as p])
+   :task
+   (do
+     (clojure "-M:test:readme")
+     (let [tag (-> (p/shell {:out :string :err :string :continue true}
+                            "git describe --tags --abbrev=0")
+                   :out
+                   str/trim
+                   not-empty)
+           lib (second (re-find (re-pattern "[(]def lib '(\\S+)[)]")
+                                (slurp "build.clj")))]
+       (if tag
+         ;; Rewrites the deps.edn and Leiningen coordinates in README.md
+         (let [version (str/replace tag (re-pattern "^v") "")
+               q       (java.util.regex.Pattern/quote lib)]
+           (spit "README.md"
+                 (-> (slurp "README.md")
+                     (str/replace (re-pattern (str "(" q " [{]:mvn/version \")[^\"]+(\"[}])"))
+                                  (str "$1" version "$2"))
+                     (str/replace (re-pattern (str "([\\[]" q " \")[^\"]+(\"[\\]])"))
+                                  (str "$1" version "$2"))))
+           (println "Updated README.md to version" version))
+         (println "No tags yet, so the README.md version numbers are unchanged. Rerun after tagging a release."))))}
 
   docs:git-deps
   {:doc      "Regenerate docs/git-deps.md from the latest tag.
