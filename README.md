@@ -161,6 +161,8 @@ All examples return a serialized css ruleset.
 - [Invalid input and warnings](#invalid-input-and-warnings)<br>
 - [Defining CSS at-rules](#defining-css-at-rules)<br>
 - [Injecting stylesheets](#injecting-stylesheets)<br>
+- [Loading webfonts](#loading-webfonts)<br>
+- [Performance](#performance)<br>
 <!-- - [Hydration pipelines](#hydration-pipelines)<br> -->
 
 
@@ -1359,3 +1361,37 @@ looking into unexpected output:
   (css ".foo" {:color :red}))
 ```
 -->
+
+## Performance
+"In a preliminary benchmark (one 96-rule stylesheet, timed with Criterium), JCSS rendered about 1.75x faster than garden-css. Exact results will vary. Run `bb bench:sample-1` to reproduce."
+
+
+<br>
+
+## Testing
+
+### Clojure, bb, and Jolt tests:
+Run tests via `bb tasks` (requires Babashka)
+
+<br>
+
+## Contributing
+Issues for bugs, improvements, or features are very welcome. Please file an issue for discussion before starting or issuing a PR.
+
+<br>
+
+## License
+
+Copyright © 2026 Jeremiah Coyle
+
+This program and the accompanying materials are made available under the
+terms of the Eclipse Public License 2.0 which is available at
+http://www.eclipse.org/legal/epl-2.0.
+
+This Source Code may also be made available under the following Secondary
+Licenses when the conditions for such availability set forth in the Eclipse
+Public License, v. 2.0 are satisfied: GNU General Public License as published by
+the Free Software Foundation, either version 2 of the License, or (at your
+option) any later version, with the GNU Classpath Exception which is available
+at https://www.gnu.org/software/classpath/license.html.
+
