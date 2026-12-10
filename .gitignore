@@ -24,9 +24,6 @@ node_modules/*
 # Fireworks inline-result cache
 .fireworks/
 
-# Claude session log lives outside the repo
-.claude/session-log.md
-
 # dev/sample_1 profiling and benchmark output
 dev/sample_1/flamegraph.html
 dev/sample_1/bench-*.css

@@ -1,10 +1,6 @@
 (ns jcss.util
   (:require
-   [fireworks.core :refer [? !? ?> !?>]]
-   [fireworks.pp :refer [pprint]]
-   [clojure.string :as str]
-   [bling.core :refer [bling]]
-   [clojure.spec.alpha :as s]))
+   [clojure.string :as str]))
 
 (defn ^:public when->
   "If `(= (pred x) true)`, returns x, otherwise nil.

@@ -138,12 +138,22 @@ All examples return a serialized css ruleset.
 
 <!-- TODO - Reorder -->
 
+## Development Status
+
+| Period | Stage | Release |
+|---|---|---|
+| 2024 Mar-Nov | Experimental (internal [kushi](design.kushi) namespace)| - |
+| 2026 Jun-present  | Alpha | 0.1.0 |
+
+
+<br />
+
 ## Table of Contents
 
 - [Setup](#setup)<br>
 - [Basic usage](#basic-usage)<br>
 - [SVG data URLs](#svg-data-urls)<br>
-- [CSS vars](#using-css-custom-properties-(aka-css-variables))<br>
+- [CSS vars](#using-css-custom-properties)<br>
 - [Nesting syntax](#nesting-syntax)<br>
 - [Media queries and breakpoints](#media-queries-and-breakpoints)<br>
 - [Light Dark Mode](#using-light-dark-mode)<br>
@@ -151,7 +161,7 @@ All examples return a serialized css ruleset.
 - [Invalid input and warnings](#invalid-input-and-warnings)<br>
 - [Defining CSS at-rules](#defining-css-at-rules)<br>
 - [Injecting stylesheets](#injecting-stylesheets)<br>
-- [Hydration pipelines](#hydration-pipelines)<br>
+<!-- - [Hydration pipelines](#hydration-pipelines)<br> -->
 
 
 <br>
@@ -350,7 +360,7 @@ dispatches the args to `jcss.api/css`, and then doing something with the result.
 <br>
 <br>
 
-## Using CSS custom properties (aka CSS variables)
+## Using CSS custom properties
 In the tradition of Sass and Less, JCSS uses a leading `$` syntax for CSS custom properties
 
 The example below uses `:$red-500`, which will set the `color` property to

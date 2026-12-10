@@ -6,7 +6,7 @@
    [bling.explain :refer [explain-malli*]]
    [clojure.string :as str]
    [clojure.walk :as walk :refer [postwalk prewalk]]
-   [fireworks.core :refer [!? ? pprint]]
+  ;;  [fireworks.core :refer [!? ? pprint]]
    [fireworks.messaging]
    [fireworks.sample]
    [jcss.data]
@@ -21,7 +21,7 @@
                                when->>
                                when->]]
    [jcss.terse :as terse]
-   [lasertag.core :as lasertag]
+  ;;  [lasertag.core :as lasertag]
    [malli.core :as m]))
 
 
@@ -281,6 +281,10 @@
                   [:vector any?]
                   [:set any?]]]]))
 
+
+(def malli-schema-kw-tags
+  #{:map-of :enum :orn :or :and :cat := :? :* :+  :fn :re})
+
 (defn- humanized-schema-properties-collection
   "Collects and formats all the relevant subforms within the keyframe-map-entry
    schema, for display via explain-malli."
@@ -291,7 +295,7 @@
            (hifi
             %
             {:truncate? false
-             :find      {:pred  #(contains? bling.explain/malli-schema-kw-tags %)
+             :find      {:pred  #(contains? malli-schema-kw-tags %)
                          :style {:font-weight :bold}}}))
          (collect
           desc+examples-collector-validator
@@ -1790,8 +1794,7 @@
         ;; bling.explain/explain-malli. This report should give examples of various
         ;; args profiles.
         (report-unrecognized-args! &form nil)
-        (let [k2        (!? 'final-validator-key
-                            (or (at-rule-schema-key &form k) k))
+        (let [k2        (or (at-rule-schema-key &form k) k)
               validator (get schemas/css-sig-validator k2)]
           (if-not validator
 
@@ -1822,7 +1825,7 @@
               (let [{:keys [css-body]
                      :as   m}
                     (assoc {:sel      sel
-                            :css-body (or new-style-map (? m))}
+                            :css-body (or new-style-map m)}
                            :&form
                            &form)]
                 (css-ruleset-str sel (css-block* css-body))))))))
