@@ -3,7 +3,7 @@
   (:require
    [bling.core :refer [bling callout point-of-interest]]
    [bling.hifi :refer [hifi]]
-   [bling.explain :refer [explain-malli*]]
+  ;;  [bling.explain :refer [explain-malli*]]
    [clojure.string :as str]
    [clojure.walk :as walk :refer [postwalk prewalk]]
   ;;  [fireworks.core :refer [!? ? pprint]]
@@ -949,7 +949,7 @@
 (defmethod report/render :schema-mismatch
   [{:keys [schema form invalid new-style-map]
     :as   report}]
-  (explain-malli*
+  #_(explain-malli*
    (schemas/expand-form schemas/registry schema)
    form
    (merge (:jcss.report/location report)
@@ -965,7 +965,7 @@
 (defmethod report/render :unrecognized-args
   [{:keys [schema form]
     :as   report}]
-  (explain-malli*
+  #_(explain-malli*
    (schemas/expand-form schemas/registry schema)
    form
    (assoc (:jcss.report/location report)

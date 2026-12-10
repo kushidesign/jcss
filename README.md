@@ -1,13 +1,13 @@
-<sub>Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support! An early phase of work (within kushi) was completed during the [2024 Q3 funding cycle](https://www.clojuriststogether.org/news/q3-2024-funding-announcement/#kushi-jeremiah-coyle).</sub> 
+<sub>Thanks to <a target="_blank" href="https://www.clojuriststogether.org/">Clojurists Together</a> for their generous support! An early phase of work (within Kushi) was completed during the [2024 Q3 funding cycle](https://www.clojuriststogether.org/news/q3-2024-funding-announcement/#kushi-jeremiah-coyle).</sub> 
 
 <br>
 <br>
 
 <p align="left">
-  <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="88">
+  <img src="docs/jcss-logo-1.svg" alt="JCSS logo" width="68">
 </p>
 
-**CSS syntax for Clojure dialects.**<br>
+**CSS syntax for Clojure dialects**<br>
 <sub>Works with Clojure, ClojureScript(Node), Babashka, and Jolt</sub>
 
 <br>
@@ -142,8 +142,8 @@ All examples return a serialized css ruleset.
 
 | Period | Stage | Release |
 |---|---|---|
-| 2024 Mar-Nov | Experimental (internal [kushi](design.kushi) namespace)| - |
-| 2026 Jun-present  | Alpha | 0.1.0 |
+| 2024 Mar | Experimental (internal [kushi](design.kushi) namespace)| - |
+| 2026 Dec  | Alpha | 0.1.0.a-1 |
 
 
 <br />
@@ -174,12 +174,12 @@ All examples return a serialized css ruleset.
 
 deps:
 ```Clojure
-design.kushi/jcss {:mvn/version "0.1.0"}
+design.kushi/jcss {:mvn/version "0.0.1.a-1"}
 ```
 
 lein:
 ```Clojure
-[design.kushi/jcss "0.1.0"]
+[design.kushi/jcss "0.0.1.a-1"]
 ```
 
 To use JCSS as a git dependency, without Maven, see

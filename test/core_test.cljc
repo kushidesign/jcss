@@ -6,7 +6,6 @@
             [clojure.walk :as walk]
             [clojure.pprint :refer [pprint]]
             [fireworks.core :refer [? !? ?> !?>]]
-            [bling.explain :refer [explain-malli]]
             [bling.core :refer [with-floating-label ?sgr]]
             [bling.hifi :refer [hifi print-hifi]]
             [clojure.string :as str]

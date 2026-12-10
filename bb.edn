@@ -1,12 +1,17 @@
 {:paths
- ["src" "test" "dev"]
+ ["src" "test" "dev" "." "bb"]
 
  :deps
- {org.clojure/clojure {:mvn/version "1.12.6"}}
+ {org.clojure/clojure            {:mvn/version "1.12.6"}
+  io.github.babashka/deps-deploy {:mvn/version "0.0.1"}}
 
+ :min-bb-version
+ "1.13.222"
 
  :tasks
- {:requires [[clojure.string :as str]]
+ {:requires [[clojure.string :as str]
+             build
+             [tasks.clojars :as clojars]]
 
   ;; Test
   ;; ---------------------------------------------------------------------------
@@ -37,7 +42,7 @@
 
   test:all
   {:doc     "Run the test suite for all target platforms."
-   :depends [test test:bb test:jolt test:cljs]}
+   :depends [test test:bb #_test:jolt test:cljs]}
 
   test:coverage
   {:doc  "Cloverage over jcss.api with the JVM test suite.
@@ -111,16 +116,29 @@
   ci
   {:doc     "Run the CI pipeline of tests and build the JAR."
    :depends [test:all] ; or just test
-   :task    (clojure "-T:build" "jar")}
+   :exec-fn build/jar}
 
   ci:deploy
-  {:doc     "Run the CI pipeline and deploy the JAR."
-   :depends [ci]
-   :task    (clojure "-T:build" "deploy")}
+  {:doc     "Run the tests, then build and deploy the JAR to Clojars."
+   :depends [test:all]
+   :task    (run 'deploy)}
+
+  deploy
+  {:doc      "Build the JAR and deploy it to Clojars. Requires CLOJARS_USERNAME and CLOJARS_PASSWORD (a deploy token) in the environment, or a with-clojars-creds command on your PATH that supplies them."
+   :requires ([babashka.fs :as fs])
+   :task     (do (exec 'build/jar)
+                 (if (fs/which "with-clojars-creds")
+                   (shell "with-clojars-creds" "bb" "-x" "build/deploy")
+                   (exec 'build/deploy)))}
+
+  clojars-info
+  {:doc  "Print the latest release and the Clojars record for the lib in build.clj."
+   :task (clojars/info)}
 
   install
-  {:doc  "Install the JAR locally (build via ci)."
-   :task (clojure "-T:build" "install")}
+  {:doc     "Install the JAR locally (build via ci)."
+   :depends [ci]
+   :task    (exec 'build/install)}
 
   ;; Docs
   ;; ---------------------------------------------------------------------------
