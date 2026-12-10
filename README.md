@@ -1285,7 +1285,7 @@ clj file to generate the contents of your `<head>` at build time, it may be
 <br>
 <br>
 
-## Loading Web Fonts
+<!-- ## Loading Web Fonts
 A more common use case for injecting a stylesheet would the loading of webfonts
 via stylesheets, ala Google Fonts, or another similar webfonts service.
 
@@ -1341,7 +1341,7 @@ performance):
 <br>
 
 <br>
-<br>
+<br> -->
 
 <!--
 ## Hydration Pipelines
@@ -1363,7 +1363,7 @@ looking into unexpected output:
 -->
 
 ## Performance
-"In a preliminary benchmark (one 96-rule stylesheet, timed with Criterium), JCSS rendered about 1.75x faster than garden-css. Exact results will vary. Run `bb bench:sample-1` to reproduce."
+In a preliminary benchmark (one 96-rule stylesheet, timed with Criterium), JCSS rendered about 1.75x faster than garden-css. Exact results will vary. Run `bb bench:sample-1` to reproduce.
 
 
 <br>
